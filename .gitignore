@@ -1,0 +1,20 @@
+# 构建产物
+build/
+.gradle/
+.kotlin/
+captures/
+.cxx/
+.externalNativeBuild/
+*.apk
+*.aab
+
+# IDE 与本机配置
+.idea/
+*.iml
+local.properties
+
+# 签名文件
+*.jks
+*.keystore
+
+.DS_Store
