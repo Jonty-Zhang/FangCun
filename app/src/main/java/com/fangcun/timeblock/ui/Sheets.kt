@@ -28,6 +28,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RangeSlider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -52,12 +54,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.fangcun.timeblock.data.DAY_END
 import com.fangcun.timeblock.data.DAY_START
+import com.fangcun.timeblock.data.DAY_TOTAL
 import com.fangcun.timeblock.data.REPEAT_DAILY
 import com.fangcun.timeblock.data.REPEAT_ONCE
 import com.fangcun.timeblock.data.REPEAT_WEEKLY
 import com.fangcun.timeblock.data.Task
 import com.fangcun.timeblock.data.fmtMin
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 private val SheetColor = Color(0xF5FFFFFF)
 
@@ -86,7 +90,8 @@ fun TaskEditorSheet(
     var quadrant by remember { mutableIntStateOf(initial?.quadrant ?: 1) }
     var repeat by remember { mutableStateOf(initial?.repeat ?: REPEAT_ONCE) }
     var weekdays by remember { mutableStateOf(initial?.weekdays ?: emptySet()) }
-    var remind by remember { mutableStateOf(initial?.remind ?: true) }
+    var remindAtStart by remember { mutableStateOf(initial?.remindAtStart ?: true) }
+    var remindAhead by remember { mutableStateOf(initial?.remindAhead ?: false) }
     var note by remember { mutableStateOf(initial?.note ?: "") }
     var showDatePicker by remember { mutableStateOf(false) }
 
@@ -147,11 +152,53 @@ fun TaskEditorSheet(
                 Spacer(Modifier.height(11.dp))
             }
 
-            FieldLabel("时间（15 分钟为单位）")
+            FieldLabel("时间（15 分钟为单位，可拖滑条也可点数字选）")
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TimeDropdownField(startMin, Modifier.weight(1f)) { startMin = it }
+                TimeDropdownField(startMin, Modifier.weight(1f)) {
+                    startMin = it
+                    if (endMin <= startMin) endMin = (startMin + 15).coerceAtMost(DAY_END)
+                }
                 Text("  →  ", fontSize = 12.sp, color = FC.InkSoft)
-                TimeDropdownField(endMin, Modifier.weight(1f)) { endMin = it }
+                TimeDropdownField(endMin, Modifier.weight(1f)) {
+                    endMin = it
+                    if (endMin <= startMin) startMin = (endMin - 15).coerceAtLeast(DAY_START)
+                }
+            }
+            // 时间条：双圆点滑块选起止时间
+            RangeSlider(
+                value = startMin.toFloat()..endMin.toFloat(),
+                onValueChange = { range ->
+                    var s = (range.start / 15f).roundToInt() * 15
+                    var e = (range.endInclusive / 15f).roundToInt() * 15
+                    s = s.coerceIn(DAY_START, DAY_END - 15)
+                    e = e.coerceIn(DAY_START + 15, DAY_END)
+                    if (e <= s) e = s + 15
+                    startMin = s
+                    endMin = e
+                },
+                valueRange = DAY_START.toFloat()..DAY_END.toFloat(),
+                steps = DAY_TOTAL / 15 - 1,
+                colors = SliderDefaults.colors(
+                    activeTrackColor = FC.Accent,
+                    inactiveTrackColor = Color(0x33505A82),
+                    thumbColor = Color.White,
+                    activeTickColor = Color.Transparent,
+                    inactiveTickColor = Color.Transparent,
+                ),
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(top = 0.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("7:45", fontSize = 8.5.sp, color = FC.InkSoft)
+                Text(
+                    "${fmtMin(startMin)} – ${fmtMin(endMin)}",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = FC.Accent,
+                )
+                Text("23:15", fontSize = 8.5.sp, color = FC.InkSoft)
             }
             Spacer(Modifier.height(11.dp))
 
@@ -221,18 +268,9 @@ fun TaskEditorSheet(
             )
             Spacer(Modifier.height(11.dp))
 
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text("开始前 15 分钟提醒", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = FC.InkSoft)
-                Switch(
-                    checked = remind,
-                    onCheckedChange = { remind = it },
-                    colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759)),
-                )
-            }
+            FieldLabel("提醒")
+            SwitchRow("到点提醒（任务开始时）", remindAtStart) { remindAtStart = it }
+            SwitchRow("提前 15 分钟提醒", remindAhead) { remindAhead = it }
             Spacer(Modifier.height(14.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -252,7 +290,8 @@ fun TaskEditorSheet(
                                 repeat = repeat,
                                 weekdays = if (repeat == REPEAT_WEEKLY) weekdays else emptySet(),
                                 date = if (repeat == REPEAT_ONCE) date.toString() else null,
-                                remind = remind,
+                                remindAtStart = remindAtStart,
+                                remindAhead = remindAhead,
                                 note = note.trim(),
                             )
                         )
@@ -342,9 +381,12 @@ fun DetailSheet(
                     .joinToString("、") { FC.WeekdayNames[it - 1] }
                 else -> dayLabel(day, today)
             }
+            val remindText = listOfNotNull(
+                "到点".takeIf { task.remindAtStart },
+                "提前15分钟".takeIf { task.remindAhead },
+            ).joinToString("、").let { if (it.isEmpty()) "不提醒" else "提醒：$it" }
             Text(
-                "${fmtMin(task.startMin)}–${fmtMin(task.endMin)} · ${FC.qNames[task.quadrant]} · $repeatText" +
-                        if (task.remind) " · 提前15分钟提醒" else "",
+                "${fmtMin(task.startMin)}–${fmtMin(task.endMin)} · ${FC.qNames[task.quadrant]} · $repeatText · $remindText",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = FC.InkSoft,
@@ -375,120 +417,10 @@ fun DetailSheet(
     }
 }
 
-/* =============== 未完成任务 =============== */
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun UnfinishedSheet(
-    items: List<Pair<Task, LocalDate>>,
-    today: LocalDate,
-    onDismiss: () -> Unit,
-    onMoveTo: (Task, LocalDate) -> Unit,
-) {
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = SheetColor,
-    ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 18.dp)
-        ) {
-            Text(
-                "未完成任务",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                color = FC.Ink,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(8.dp))
-
-            if (items.isEmpty()) {
-                Text(
-                    "没有未完成的任务，干得漂亮 🎉",
-                    fontSize = 12.sp,
-                    color = FC.InkSoft,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 18.dp),
-                )
-            } else {
-                items.forEachIndexed { index, (task, day) ->
-                    if (index > 0) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(1.dp)
-                                .background(FC.Hairline)
-                        )
-                    }
-                    val q = FC.quads[task.quadrant] ?: FC.quads[1]!!
-                    Row(
-                        Modifier.fillMaxWidth().padding(vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Box(Modifier.size(8.dp).background(q.dot, CircleShape))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                task.name,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = FC.Ink,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Text(
-                                "${dayLabel(day, today)} ${fmtMin(task.startMin)}–${fmtMin(task.endMin)}",
-                                fontSize = 9.5.sp,
-                                color = FC.InkSoft,
-                            )
-                        }
-                        if (task.repeat == REPEAT_ONCE) {
-                            if (day != today) {
-                                MoveChip("移到今天") { onMoveTo(task, today) }
-                            }
-                            MoveChip("移到明天") { onMoveTo(task, today.plusDays(1)) }
-                        } else {
-                            Text("重复任务", fontSize = 9.5.sp, color = FC.InkSoft)
-                        }
-                    }
-                }
-            }
-
-            Text(
-                "提示：也可以在时间表里长按色块，直接拖到另一天",
-                fontSize = 9.5.sp,
-                color = FC.InkSoft,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            )
-            Spacer(Modifier.height(14.dp))
-            SheetButton("知道了", true, Modifier.fillMaxWidth()) { onDismiss() }
-        }
-    }
-}
-
-/* =============== 小组件 =============== */
+/* =============== 通用小组件 =============== */
 
 @Composable
-private fun MoveChip(label: String, onClick: () -> Unit) {
-    Box(
-        Modifier
-            .glass(RoundedCornerShape(10.dp), 0.55f, 0.4f)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = FC.Ink)
-    }
-}
-
-@Composable
-private fun FieldLabel(text: String) {
+fun FieldLabel(text: String) {
     Text(
         text,
         fontSize = 10.5.sp,
@@ -499,7 +431,7 @@ private fun FieldLabel(text: String) {
 }
 
 @Composable
-private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedBorderColor = Color(0xFF8AA8FF),
     unfocusedBorderColor = Color(0xE6FFFFFF),
     focusedContainerColor = Color(0xCCFFFFFF),
@@ -507,6 +439,22 @@ private fun fieldColors() = OutlinedTextFieldDefaults.colors(
     focusedTextColor = FC.Ink,
     unfocusedTextColor = FC.Ink,
 )
+
+@Composable
+private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = FC.InkSoft)
+        Switch(
+            checked = checked,
+            onCheckedChange = onChange,
+            colors = SwitchDefaults.colors(checkedTrackColor = Color(0xFF34C759)),
+        )
+    }
+}
 
 @Composable
 private fun TimeDropdownField(value: Int, modifier: Modifier, onChange: (Int) -> Unit) {
@@ -590,7 +538,7 @@ private fun SegPill(label: String, selected: Boolean, modifier: Modifier, onClic
 }
 
 @Composable
-private fun SheetButton(label: String, primary: Boolean, modifier: Modifier, onClick: () -> Unit) {
+fun SheetButton(label: String, primary: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     Box(
         modifier

@@ -23,28 +23,37 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.fangcun.timeblock.MainActivity
 import com.fangcun.timeblock.data.DAY_END
 import com.fangcun.timeblock.data.DAY_START
+import com.fangcun.timeblock.data.DAY_TOTAL
 import com.fangcun.timeblock.data.REPEAT_ONCE
+import com.fangcun.timeblock.data.SLOT_BOUNDS
 import com.fangcun.timeblock.data.Task
 import com.fangcun.timeblock.data.TaskRepository
+import com.fangcun.timeblock.data.fmtMin
 import kotlinx.coroutines.delay
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.temporal.ChronoUnit
+import kotlin.math.roundToInt
 
 const val MIN_PAGE_OFFSET = -2
 const val MAX_PAGE_OFFSET = 14
@@ -56,6 +65,9 @@ data class EditorRequest(
     val presetStart: Int? = null,
     val presetEnd: Int? = null,
 )
+
+/** 从未完成面板拖出的任务的实时状态（pos 为根坐标） */
+data class PanelDrag(val task: Task, val pos: Offset)
 
 fun dayLabel(d: LocalDate, today: LocalDate): String =
     when (ChronoUnit.DAYS.between(today, d)) {
@@ -91,10 +103,15 @@ fun FangCunRoot() {
     var detail by remember { mutableStateOf<Pair<Task, LocalDate>?>(null) }
     var showUnfinished by remember { mutableStateOf(false) }
 
+    // 两列在屏幕上的位置（根坐标），供未完成面板拖放时命中检测
+    val columnBounds = remember { mutableStateMapOf<Int, Rect>() }
+    var panelDrag by remember { mutableStateOf<PanelDrag?>(null) }
+
     // 22:00 通知点进来时自动打开未完成面板
     val unfSignal by MainActivity.openUnfinishedSignal.collectAsState()
     LaunchedEffect(unfSignal) {
         if (unfSignal) {
+            weekMode = false
             showUnfinished = true
             MainActivity.openUnfinishedSignal.value = false
         }
@@ -106,37 +123,71 @@ fun FangCunRoot() {
         pageOffset = (pageOffset + delta).coerceIn(MIN_PAGE_OFFSET, MAX_PAGE_OFFSET)
     }
 
-    /** 空白处双击：找出点击位置所在的空闲时段 */
+    /** 空白处双击：默认填入点击处所在"固定时段"内的空闲窗口 */
     fun onEmptyDoubleTap(day: LocalDate, minute: Int) {
-        val m = (minute / 15 * 15).coerceIn(DAY_START, DAY_END - 15)
-        val intervals = tasks.filter { it.occursOn(day) }
-            .map { it.startMin to it.endMin }
-            .sortedBy { it.first }
-        // 合并重叠区间
-        val merged = mutableListOf<IntArray>()
-        for ((s, e) in intervals) {
-            val last = merged.lastOrNull()
-            if (last != null && s <= last[1]) last[1] = maxOf(last[1], e)
-            else merged.add(intArrayOf(s, e))
-        }
+        val m = minute.coerceIn(DAY_START, DAY_END - 1)
         var lo = DAY_START
         var hi = DAY_END
-        for (iv in merged) {
-            if (m >= iv[0] && m < iv[1]) { toast("这个时间已经有安排了"); return }
-            if (iv[1] <= m) lo = maxOf(lo, iv[1])
-            if (iv[0] > m) { hi = iv[0]; break }
+        for (i in 0 until SLOT_BOUNDS.size - 1) {
+            if (m >= SLOT_BOUNDS[i] && m < SLOT_BOUNDS[i + 1]) {
+                lo = SLOT_BOUNDS[i]; hi = SLOT_BOUNDS[i + 1]; break
+            }
+        }
+        for (t in tasks) {
+            if (!t.occursOn(day)) continue
+            if (m >= t.startMin && m < t.endMin) { toast("这个时间已经有安排了"); return }
+            if (t.endMin <= m) lo = maxOf(lo, t.endMin)
+            if (t.startMin > m) hi = minOf(hi, t.startMin)
         }
         if (hi - lo < 15) { toast("这个时间已经有安排了"); return }
         editor = EditorRequest(date = day, presetStart = lo, presetEnd = hi)
     }
 
-    fun onMoveTask(task: Task, target: LocalDate) {
-        if (task.repeat != REPEAT_ONCE) {
-            toast("重复任务不能拖动，可长按编辑")
+    /** 时间表内拖动色块：调整时间，必要时换天（单次任务） */
+    fun onGridReschedule(task: Task, fromDay: LocalDate, toDay: LocalDate, requestedStart: Int) {
+        if (done[task.id]?.contains(fromDay.toString()) == true) {
+            toast("已完成的任务不能拖动，双击可恢复未完成")
             return
         }
-        TaskRepository.moveTo(task.id, target.toString())
-        toast("「${task.name}」已移到${dayLabel(target, today)}")
+        val dur = task.endMin - task.startMin
+        val start = requestedStart.coerceIn(DAY_START, DAY_END - dur)
+        val end = start + dur
+        if (toDay != fromDay && task.repeat != REPEAT_ONCE) {
+            if (start == task.startMin) { toast("重复任务不能换日期，可长按编辑"); return }
+            TaskRepository.reschedule(task.id, null, start, end)
+            toast("重复任务已整体调整为 ${fmtMin(start)}–${fmtMin(end)}")
+            return
+        }
+        if (toDay == fromDay && start == task.startMin) return
+        TaskRepository.reschedule(
+            task.id,
+            if (toDay != fromDay) toDay.toString() else null,
+            start, end
+        )
+        toast("已调整到${dayLabel(toDay, today)} ${fmtMin(start)}–${fmtMin(end)}")
+    }
+
+    /** 未完成面板拖放：按落点确定日期与起止时间，只允许放进空闲时段 */
+    fun resolvePanelDrop() {
+        val dragState = panelDrag ?: return
+        panelDrag = null
+        val pos = dragState.pos
+        val task = dragState.task
+        val hit = columnBounds.entries.firstOrNull { it.value.contains(pos) }
+        if (hit == null) { toast("拖到上方时间表的空白时段后松手"); return }
+        val day = days[hit.key]
+        if (day.isBefore(today)) { toast("只能安排到今天或以后"); return }
+        val dur = task.endMin - task.startMin
+        var newStart = DAY_START +
+                (((pos.y - hit.value.top) / hit.value.height * DAY_TOTAL).toInt() / 15) * 15
+        newStart = newStart.coerceIn(DAY_START, DAY_END - dur)
+        val newEnd = newStart + dur
+        val conflict = tasks.any {
+            it.id != task.id && it.occursOn(day) && it.startMin < newEnd && it.endMin > newStart
+        }
+        if (conflict) { toast("该时段已被占用，请放到空白处"); return }
+        TaskRepository.reschedule(task.id, day.toString(), newStart, newEnd)
+        toast("「${task.name}」已安排到${dayLabel(day, today)} ${fmtMin(newStart)}–${fmtMin(newEnd)}")
     }
 
     Box(
@@ -158,23 +209,24 @@ fun FangCunRoot() {
                 onToday = { pageOffset = 0; weekMode = false },
                 onNext = { page(1) },
                 onToggleWeek = { weekMode = !weekMode },
-                onUnfinished = { showUnfinished = true },
+                onUnfinished = { weekMode = false; showUnfinished = true },
             )
             Legend()
             Spacer(Modifier.height(6.dp))
 
             if (weekMode) {
                 WeekView(
+                    startDay = today.minusDays(1),
                     today = today,
                     tasks = tasks,
                     done = done,
                     onJump = { k ->
-                        pageOffset = k.coerceIn(MIN_PAGE_OFFSET, MAX_PAGE_OFFSET)
+                        pageOffset = (k - 1).coerceIn(MIN_PAGE_OFFSET, MAX_PAGE_OFFSET)
                         weekMode = false
                     },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
-                Hint("一周任务缩略图 · 点击某天可跳转到该天")
+                Hint("一周任务缩略图（昨天起 7 天）· 点击某天可跳转")
             } else {
                 DayHeaders(days = days, today = today)
                 Spacer(Modifier.height(6.dp))
@@ -192,11 +244,12 @@ fun FangCunRoot() {
                     },
                     onEdit = { t -> editor = EditorRequest(task = t, date = today) },
                     onDelete = { t -> TaskRepository.delete(t.id); toast("已删除") },
-                    onMove = ::onMoveTask,
+                    onReschedule = ::onGridReschedule,
                     onEmptyDouble = ::onEmptyDoubleTap,
+                    onColumnBounds = { index, rect -> columnBounds[index] = rect },
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
-                Hint("双击空白处快速添加 · 单击看备注 · 双击完成 · 长按拖动或编辑 · 左右滑动翻天")
+                Hint("双击空白添加 · 单击看备注 · 双击完成 · 长按拖动调时间/换天 · 左右滑动翻天")
             }
         }
 
@@ -214,6 +267,52 @@ fun FangCunRoot() {
             contentAlignment = Alignment.Center
         ) {
             Text("＋", fontSize = 26.sp, color = FC.Ink, fontWeight = FontWeight.Light)
+        }
+
+        // 未完成任务面板（非模态：上方时间表保持可见，可直接拖任务进去）
+        if (showUnfinished && !weekMode) {
+            UnfinishedPanel(
+                items = remember(tasks, done, showUnfinished) { TaskRepository.unfinished() },
+                today = today,
+                dragInProgress = panelDrag != null,
+                onMoveTo = { task, target ->
+                    TaskRepository.moveTo(task.id, target.toString())
+                    toast("「${task.name}」已移到${dayLabel(target, today)}")
+                },
+                onDismiss = { showUnfinished = false },
+                onDragStart = { task, pos -> panelDrag = PanelDrag(task, pos) },
+                onDragMove = { pos -> panelDrag = panelDrag?.copy(pos = pos) },
+                onDragEnd = { resolvePanelDrop() },
+                onDragCancel = { panelDrag = null },
+            )
+        }
+
+        // 拖动跟随的悬浮标签
+        panelDrag?.let { dragState ->
+            Box(
+                Modifier
+                    .offset {
+                        IntOffset(
+                            (dragState.pos.x - 50.dp.toPx()).roundToInt(),
+                            (dragState.pos.y - 52.dp.toPx()).roundToInt()
+                        )
+                    }
+                    .zIndex(100f)
+                    .glass(RoundedCornerShape(10.dp), 0.92f, 0.8f)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            ) {
+                val dur = dragState.task.endMin - dragState.task.startMin
+                val durText = buildString {
+                    if (dur >= 60) append("${dur / 60}小时")
+                    if (dur % 60 != 0) append("${dur % 60}分")
+                }
+                Text(
+                    "${dragState.task.name} · $durText",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = FC.Ink,
+                )
+            }
         }
     }
 
@@ -245,23 +344,12 @@ fun FangCunRoot() {
             },
         )
     }
-
-    if (showUnfinished) {
-        val items = remember(tasks, done, showUnfinished) { TaskRepository.unfinished() }
-        UnfinishedSheet(
-            items = items,
-            today = today,
-            onDismiss = { showUnfinished = false },
-            onMoveTo = { task, target -> onMoveTask(task, target) },
-        )
-    }
 }
 
 /* ---------------- 顶栏与装饰 ---------------- */
 
 @Composable
 private fun BackgroundBlobs() {
-    // 弥散光斑：径向渐变圆，低版本系统无需 blur 也柔和
     Box(
         Modifier
             .offset((-120).dp, (-80).dp)

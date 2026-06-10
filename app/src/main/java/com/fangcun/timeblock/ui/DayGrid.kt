@@ -31,10 +31,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -93,8 +96,9 @@ fun DayPager(
     onToggle: (Task, LocalDate) -> Unit,
     onEdit: (Task) -> Unit,
     onDelete: (Task) -> Unit,
-    onMove: (Task, LocalDate) -> Unit,
+    onReschedule: (Task, LocalDate, LocalDate, Int) -> Unit,
     onEmptyDouble: (LocalDate, Int) -> Unit,
+    onColumnBounds: (Int, Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -109,7 +113,6 @@ fun DayPager(
                 DayColumn(
                     day = day,
                     otherDay = days[1 - index],
-                    columnIndex = index,
                     isToday = day == today,
                     tasks = tasks,
                     done = done,
@@ -118,8 +121,9 @@ fun DayPager(
                     onToggle = onToggle,
                     onEdit = onEdit,
                     onDelete = onDelete,
-                    onMove = onMove,
+                    onReschedule = onReschedule,
                     onEmptyDouble = onEmptyDouble,
+                    onBounds = { rect -> onColumnBounds(index, rect) },
                     modifier = Modifier.weight(1f).fillMaxHeight(),
                 )
             }
@@ -161,7 +165,6 @@ private fun TimeGutter(modifier: Modifier) {
 private fun DayColumn(
     day: LocalDate,
     otherDay: LocalDate,
-    columnIndex: Int,
     isToday: Boolean,
     tasks: List<Task>,
     done: Map<Long, Set<String>>,
@@ -170,13 +173,15 @@ private fun DayColumn(
     onToggle: (Task, LocalDate) -> Unit,
     onEdit: (Task) -> Unit,
     onDelete: (Task) -> Unit,
-    onMove: (Task, LocalDate) -> Unit,
+    onReschedule: (Task, LocalDate, LocalDate, Int) -> Unit,
     onEmptyDouble: (LocalDate, Int) -> Unit,
+    onBounds: (Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(16.dp)
     BoxWithConstraints(
         modifier
+            .onGloballyPositioned { onBounds(it.boundsInRoot()) }
             .clip(shape)
             .background(Color(0x4DFFFFFF))
             .border(1.dp, Color(0x80FFFFFF), shape)
@@ -235,7 +240,7 @@ private fun DayColumn(
                 onToggle = onToggle,
                 onEdit = onEdit,
                 onDelete = onDelete,
-                onMove = onMove,
+                onReschedule = onReschedule,
             )
         }
 
@@ -267,7 +272,7 @@ private fun TaskBlock(
     onToggle: (Task, LocalDate) -> Unit,
     onEdit: (Task) -> Unit,
     onDelete: (Task) -> Unit,
-    onMove: (Task, LocalDate) -> Unit,
+    onReschedule: (Task, LocalDate, LocalDate, Int) -> Unit,
 ) {
     val t = placed.task
     val density = LocalDensity.current
@@ -330,11 +335,18 @@ private fun TaskBlock(
                         val dx = drag.x
                         val dy = drag.y
                         drag = Offset.Zero
-                        val threshold = colWidthPx * 0.45f
-                        when {
-                            abs(dx) < 24f && abs(dy) < 24f -> menuOpen = true
-                            dx > threshold && day < otherDay -> onMove(t, otherDay)
-                            dx < -threshold && day > otherDay -> onMove(t, otherDay)
+                        if (abs(dx) < 24f && abs(dy) < 24f) {
+                            menuOpen = true
+                        } else {
+                            // 横向过半列宽 → 换天；纵向位移按 15 分钟取整 → 调时间
+                            val threshold = colWidthPx * 0.45f
+                            val toDay = when {
+                                dx > threshold && otherDay > day -> otherDay
+                                dx < -threshold && otherDay < day -> otherDay
+                                else -> day
+                            }
+                            val dyMin = ((dy / colHeightPx * DAY_TOTAL) / 15f).roundToInt() * 15
+                            onReschedule(t, day, toDay, t.startMin + dyMin)
                         }
                     },
                     onDragCancel = { dragging = false; drag = Offset.Zero },
@@ -418,7 +430,7 @@ private fun TaskBlock(
 
 private fun blockIcons(t: Task, finished: Boolean): String {
     var s = ""
-    if (t.remind && !finished) s += " 🔔"
+    if (t.hasReminder && !finished) s += " 🔔"
     if (t.note.isNotBlank()) s += " 📝"
     return s
 }

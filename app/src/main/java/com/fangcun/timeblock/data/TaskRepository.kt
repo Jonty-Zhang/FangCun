@@ -8,15 +8,17 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.time.LocalDate
-import java.time.LocalDateTime
 
 /**
  * 数据仓库：内存中持有全部任务，每次变更同步写入内部存储的 JSON 文件。
- * 数据量很小（几十条任务），无需数据库。
+ * v2：不再预置任何任务；首次从 v1 升级时清掉 v1 预置的课表（id 1..12）。
  */
 object TaskRepository {
 
     private const val FILE_NAME = "fangcun_data.json"
+
+    /** v1 预置任务占用的 id 区间，用户创建的任务 id 是毫秒时间戳，不会冲突 */
+    private val SEED_ID_RANGE = 1L..12L
 
     @Volatile
     private var initialized = false
@@ -66,7 +68,7 @@ object TaskRepository {
         persist()
     }
 
-    /** 把单次任务移到另一天 */
+    /** 把单次任务移到另一天（保持原起止时间） */
     fun moveTo(taskId: Long, dateKey: String) {
         _tasks.value = _tasks.value.map {
             if (it.id == taskId && it.repeat == REPEAT_ONCE) it.copy(date = dateKey) else it
@@ -75,24 +77,32 @@ object TaskRepository {
     }
 
     /**
-     * 未完成任务清单：
-     * 前天/昨天 —— 未完成的单次任务（重复任务会自然再次出现，不列入）；
-     * 今天 —— 已过结束时间但未标记完成的任务。
+     * 拖动调整任务：改起止时间；newDateKey 不为空且是单次任务时同时改日期。
+     */
+    fun reschedule(taskId: Long, newDateKey: String?, newStart: Int, newEnd: Int) {
+        _tasks.value = _tasks.value.map {
+            if (it.id == taskId) it.copy(
+                startMin = newStart,
+                endMin = newEnd,
+                date = if (newDateKey != null && it.repeat == REPEAT_ONCE) newDateKey else it.date,
+            ) else it
+        }
+        persist()
+    }
+
+    /**
+     * 未完成任务清单：只看昨天及更早（最近 7 天内）的未完成单次任务。
+     * 重复任务会自然再次出现，不列入。
      */
     fun unfinished(): List<Pair<Task, LocalDate>> {
-        val now = LocalDateTime.now()
-        val today = now.toLocalDate()
-        val nowMin = now.hour * 60 + now.minute
+        val today = LocalDate.now()
         val out = mutableListOf<Pair<Task, LocalDate>>()
-        for (off in -2L..0L) {
+        for (off in -1L downTo -7L) {
             val d = today.plusDays(off)
             for (t in _tasks.value) {
+                if (t.repeat != REPEAT_ONCE) continue
                 if (!t.occursOn(d) || isDone(t.id, d.toString())) continue
-                if (off < 0) {
-                    if (t.repeat == REPEAT_ONCE) out.add(t to d)
-                } else if (t.endMin <= nowMin) {
-                    out.add(t to d)
-                }
+                out.add(t to d)
             }
         }
         return out
@@ -105,9 +115,8 @@ object TaskRepository {
     private fun load() {
         val f = file()
         if (!f.exists()) {
-            _tasks.value = seed()
+            _tasks.value = emptyList()
             _done.value = emptyMap()
-            writeFile()
             return
         }
         try {
@@ -115,7 +124,6 @@ object TaskRepository {
             val taskArr = root.optJSONArray("tasks") ?: JSONArray()
             val list = mutableListOf<Task>()
             for (i in 0 until taskArr.length()) list.add(Task.fromJson(taskArr.getJSONObject(i)))
-            _tasks.value = list
 
             val doneObj = root.optJSONObject("done") ?: JSONObject()
             val map = mutableMapOf<Long, Set<String>>()
@@ -125,7 +133,13 @@ object TaskRepository {
                 for (i in 0 until arr.length()) dates.add(arr.getString(i))
                 map[key.toLong()] = dates
             }
-            _done.value = map
+
+            // 清除 v1 预置课表
+            val purged = list.filter { it.id !in SEED_ID_RANGE }
+            val purgedDone = map.filterKeys { it !in SEED_ID_RANGE }
+            _tasks.value = purged
+            _done.value = purgedDone
+            if (purged.size != list.size || purgedDone.size != map.size) writeFile()
         } catch (e: Exception) {
             // 文件损坏时重置，避免应用无法启动
             _tasks.value = emptyList()
@@ -146,13 +160,4 @@ object TaskRepository {
         writeFile()
         AlarmScheduler.refresh(appContext)
     }
-
-    /** 首次启动的示例任务（可随时删除/修改） */
-    private fun seed(): List<Task> = listOf(
-        Task(1, "示例课程 A", 480, 575, 1, REPEAT_WEEKLY, setOf(1, 3), null, true, "教室 101"),
-        Task(2, "示例课程 B", 600, 695, 2, REPEAT_WEEKLY, setOf(2, 4), null, true, "教室 102"),
-        Task(3, "运动", 930, 1020, 4, REPEAT_WEEKLY, setOf(5), null, true, ""),
-        Task(4, "午餐", 705, 750, 4, REPEAT_DAILY, emptySet(), null, false, ""),
-        Task(5, "午休", 750, 795, 4, REPEAT_DAILY, emptySet(), null, false, ""),
-    )
 }
