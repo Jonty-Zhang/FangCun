@@ -3,6 +3,7 @@ package com.fangcun.timeblock.data
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 /** 时间轴范围：7:45 – 23:15，以"自 0 点起的分钟数"表示 */
@@ -22,6 +23,22 @@ const val REPEAT_ONCE = "once"
 const val REPEAT_DAILY = "daily"
 const val REPEAT_WEEKLY = "weekly"
 
+/** 课程：按学期周数重复（weekdays 单元素 + weeks 周数集合 + semStart 第一周周一） */
+const val REPEAT_COURSE = "course"
+
+/** 学期周数 */
+const val SEMESTER_WEEKS = 16
+
+/** 节数 -> 上课时间（分钟）。一门课基本一次上两节，第 11 节单独一节 */
+val COURSE_PERIODS: List<Pair<String, Pair<Int, Int>>> = listOf(
+    "1-2节" to (8 * 60 to 9 * 60 + 30),       // 8:00-9:30
+    "3-4节" to (10 * 60 to 11 * 60 + 30),     // 10:00-11:30
+    "5-6节" to (13 * 60 + 30 to 15 * 60),     // 13:30-15:00
+    "7-8节" to (15 * 60 + 30 to 17 * 60),     // 15:30-17:00
+    "9-10节" to (18 * 60 + 30 to 20 * 60),    // 18:30-20:00
+    "11节" to (20 * 60 to 21 * 60),           // 20:00-21:00
+)
+
 data class Task(
     val id: Long,
     val name: String,
@@ -30,7 +47,7 @@ data class Task(
     /** 1=重要紧急(红) 2=重要不紧急(黄) 3=紧急不重要(蓝) 4=不重要不紧急(绿) */
     val quadrant: Int,
     val repeat: String,
-    /** 每周重复时勾选的星期，ISO 表示：1=周一 … 7=周日 */
+    /** 每周重复时勾选的星期，ISO 表示：1=周一 … 7=周日；课程任务也用它存上课的星期 */
     val weekdays: Set<Int>,
     /** 单次任务的日期 yyyy-MM-dd */
     val date: String?,
@@ -39,13 +56,49 @@ data class Task(
     /** 提前 15 分钟提醒（默认关） */
     val remindAhead: Boolean,
     val note: String,
+    /** 课程任务：上课的教学周集合（1..16） */
+    val weeks: Set<Int> = emptySet(),
+    /** 课程任务：所属学期第一周周一的日期 yyyy-MM-dd */
+    val semStart: String? = null,
 ) {
     val hasReminder: Boolean get() = remindAtStart || remindAhead
 
     fun occursOn(d: LocalDate): Boolean = when (repeat) {
         REPEAT_DAILY -> true
         REPEAT_WEEKLY -> d.dayOfWeek.value in weekdays
+        REPEAT_COURSE -> {
+            val sem = semStart?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            if (sem == null) false
+            else {
+                val diff = ChronoUnit.DAYS.between(sem, d)
+                if (diff < 0) false
+                else {
+                    val week = (diff / 7 + 1).toInt()
+                    week in weeks && d.dayOfWeek.value in weekdays
+                }
+            }
+        }
         else -> date == d.toString()
+    }
+
+    /** 课程任务：上课时间一过即自动视为完成 */
+    fun autoCompleted(day: LocalDate, today: LocalDate, nowMinute: Int): Boolean {
+        if (repeat != REPEAT_COURSE) return false
+        return day.isBefore(today) || (day == today && endMin <= nowMinute)
+    }
+
+    /** 课程周数的可读描述，如 "第1-16周" / "第4-8周(单)" */
+    fun courseWeeksText(): String {
+        if (weeks.isEmpty()) return ""
+        val sorted = weeks.sorted()
+        val a = sorted.first()
+        val b = sorted.last()
+        return when {
+            sorted == (a..b).toList() -> "第${a}-${b}周"
+            sorted == (a..b).filter { it % 2 == 1 } -> "第${a}-${b}周(单)"
+            sorted == (a..b).filter { it % 2 == 0 } -> "第${a}-${b}周(双)"
+            else -> "第${a}-${b}周中的${sorted.size}周"
+        }
     }
 
     fun toJson(): JSONObject = JSONObject().apply {
@@ -60,13 +113,18 @@ data class Task(
         put("remindAtStart", remindAtStart)
         put("remindAhead", remindAhead)
         put("note", note)
+        put("weeks", JSONArray(weeks.toList()))
+        put("semStart", semStart ?: JSONObject.NULL)
     }
 
     companion object {
         fun fromJson(o: JSONObject): Task {
-            val wds = mutableSetOf<Int>()
-            val arr = o.optJSONArray("wds") ?: JSONArray()
-            for (i in 0 until arr.length()) wds.add(arr.getInt(i))
+            fun intSet(key: String): Set<Int> {
+                val out = mutableSetOf<Int>()
+                val arr = o.optJSONArray(key) ?: JSONArray()
+                for (i in 0 until arr.length()) out.add(arr.getInt(i))
+                return out
+            }
             return Task(
                 id = o.getLong("id"),
                 name = o.getString("name"),
@@ -74,13 +132,15 @@ data class Task(
                 endMin = o.getInt("e"),
                 quadrant = o.getInt("q"),
                 repeat = o.getString("repeat"),
-                weekdays = wds,
+                weekdays = intSet("wds"),
                 date = if (o.isNull("date")) null else o.getString("date"),
                 // v1 数据只有 remind（提前15分钟）一个字段，迁移：到点提醒默认开
                 remindAtStart = if (o.has("remindAtStart")) o.getBoolean("remindAtStart") else true,
                 remindAhead = if (o.has("remindAhead")) o.getBoolean("remindAhead")
                 else o.optBoolean("remind", false),
                 note = o.optString("note", ""),
+                weeks = intSet("weeks"),
+                semStart = if (o.isNull("semStart")) null else o.optString("semStart"),
             )
         }
     }

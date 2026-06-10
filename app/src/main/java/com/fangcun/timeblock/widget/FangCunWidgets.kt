@@ -271,10 +271,11 @@ private fun DayColumnWidget(
         }
     }
 
-    // 2) 任务色块（双击完成：由 WidgetClickReceiver 判定两次点击）
+    // 2) 任务色块（双击完成：由 WidgetClickReceiver 判定两次点击；课程过时自动完成）
     layoutDay(dayTasks).forEach { p ->
         val t = p.task
-        val finished = done[t.id]?.contains(dayKey) == true
+        val finished = done[t.id]?.contains(dayKey) == true ||
+                t.autoCompleted(day, today, nowMinute)
         val style = if (finished) W_DONE else (W_QUADS[t.quadrant] ?: W_QUADS[1]!!)
         val top = yOf(t.startMin)
         val rawH = hOf(t.endMin - t.startMin) - 1.dp

@@ -48,6 +48,7 @@ private val HEADER_HEIGHT = 40.dp
 fun WeekView(
     startDay: LocalDate,
     today: LocalDate,
+    nowMinute: Int,
     tasks: List<Task>,
     done: Map<Long, Set<String>>,
     onJump: (Int) -> Unit,
@@ -136,7 +137,8 @@ fun WeekView(
                     }
 
                     tasks.filter { it.occursOn(day) }.forEach { t ->
-                        val finished = done[t.id]?.contains(dayKey) == true
+                        val finished = done[t.id]?.contains(dayKey) == true ||
+                                t.autoCompleted(day, today, nowMinute)
                         val q = FC.quads[t.quadrant] ?: FC.quads[1]!!
                         val topPx =
                             (t.startMin - DAY_START).toFloat() / DAY_TOTAL * heightPx

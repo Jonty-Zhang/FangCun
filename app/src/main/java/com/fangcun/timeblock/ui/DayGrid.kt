@@ -113,6 +113,7 @@ fun DayPager(
                 DayColumn(
                     day = day,
                     otherDay = days[1 - index],
+                    today = today,
                     isToday = day == today,
                     tasks = tasks,
                     done = done,
@@ -165,6 +166,7 @@ private fun TimeGutter(modifier: Modifier) {
 private fun DayColumn(
     day: LocalDate,
     otherDay: LocalDate,
+    today: LocalDate,
     isToday: Boolean,
     tasks: List<Task>,
     done: Map<Long, Set<String>>,
@@ -233,7 +235,8 @@ private fun DayColumn(
                 day = day,
                 otherDay = otherDay,
                 isToday = isToday,
-                finished = done[p.task.id]?.contains(dayKey) == true,
+                finished = done[p.task.id]?.contains(dayKey) == true ||
+                        p.task.autoCompleted(day, today, nowMinute),
                 colWidthPx = widthPx,
                 colHeightPx = heightPx,
                 onDetail = onDetail,

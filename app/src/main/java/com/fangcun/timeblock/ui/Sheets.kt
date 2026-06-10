@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.sp
 import com.fangcun.timeblock.data.DAY_END
 import com.fangcun.timeblock.data.DAY_START
 import com.fangcun.timeblock.data.DAY_TOTAL
+import com.fangcun.timeblock.data.REPEAT_COURSE
 import com.fangcun.timeblock.data.REPEAT_DAILY
 import com.fangcun.timeblock.data.REPEAT_ONCE
 import com.fangcun.timeblock.data.REPEAT_WEEKLY
@@ -76,6 +77,7 @@ fun TaskEditorSheet(
 ) {
     val context = LocalContext.current
     val initial = request.task
+    val isCourse = initial?.repeat == REPEAT_COURSE
 
     var name by remember { mutableStateOf(initial?.name ?: "") }
     var date by remember {
@@ -215,13 +217,31 @@ fun TaskEditorSheet(
             }
             Spacer(Modifier.height(11.dp))
 
-            FieldLabel("重复")
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                SegPill("单次", repeat == REPEAT_ONCE, Modifier.weight(1f)) { repeat = REPEAT_ONCE }
-                SegPill("每天", repeat == REPEAT_DAILY, Modifier.weight(1f)) { repeat = REPEAT_DAILY }
-                SegPill("每周", repeat == REPEAT_WEEKLY, Modifier.weight(1f)) { repeat = REPEAT_WEEKLY }
+            if (isCourse) {
+                FieldLabel("重复")
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .glass(RoundedCornerShape(12.dp), 0.5f, 0.35f)
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "课程任务 · 周${initial!!.weekdays.sorted().joinToString("、") { FC.WeekdayNames[it - 1] }} · ${initial.courseWeeksText()}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = FC.Ink,
+                    )
+                }
+            } else {
+                FieldLabel("重复")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SegPill("单次", repeat == REPEAT_ONCE, Modifier.weight(1f)) { repeat = REPEAT_ONCE }
+                    SegPill("每天", repeat == REPEAT_DAILY, Modifier.weight(1f)) { repeat = REPEAT_DAILY }
+                    SegPill("每周", repeat == REPEAT_WEEKLY, Modifier.weight(1f)) { repeat = REPEAT_WEEKLY }
+                }
             }
-            if (repeat == REPEAT_WEEKLY) {
+            if (!isCourse && repeat == REPEAT_WEEKLY) {
                 Spacer(Modifier.height(7.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                     for (wd in 1..7) {
@@ -288,11 +308,17 @@ fun TaskEditorSheet(
                                 endMin = endMin,
                                 quadrant = quadrant,
                                 repeat = repeat,
-                                weekdays = if (repeat == REPEAT_WEEKLY) weekdays else emptySet(),
+                                weekdays = when {
+                                    isCourse -> initial!!.weekdays
+                                    repeat == REPEAT_WEEKLY -> weekdays
+                                    else -> emptySet()
+                                },
                                 date = if (repeat == REPEAT_ONCE) date.toString() else null,
                                 remindAtStart = remindAtStart,
                                 remindAhead = remindAhead,
                                 note = note.trim(),
+                                weeks = if (isCourse) initial!!.weeks else emptySet(),
+                                semStart = if (isCourse) initial!!.semStart else null,
                             )
                         )
                     }
@@ -379,6 +405,8 @@ fun DetailSheet(
                 REPEAT_DAILY -> "每天重复"
                 REPEAT_WEEKLY -> "每周" + task.weekdays.sorted()
                     .joinToString("、") { FC.WeekdayNames[it - 1] }
+                REPEAT_COURSE -> "课程 · 周" + task.weekdays.sorted()
+                    .joinToString("、") { FC.WeekdayNames[it - 1] } + " · " + task.courseWeeksText()
                 else -> dayLabel(day, today)
             }
             val remindText = listOfNotNull(

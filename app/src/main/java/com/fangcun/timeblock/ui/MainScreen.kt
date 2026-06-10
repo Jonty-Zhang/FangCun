@@ -48,9 +48,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.fangcun.timeblock.MainActivity
+import com.fangcun.timeblock.data.COURSE_PERIODS
 import com.fangcun.timeblock.data.DAY_END
 import com.fangcun.timeblock.data.DAY_START
 import com.fangcun.timeblock.data.DAY_TOTAL
+import com.fangcun.timeblock.data.REPEAT_COURSE
 import com.fangcun.timeblock.data.REPEAT_ONCE
 import com.fangcun.timeblock.data.SLOT_BOUNDS
 import com.fangcun.timeblock.data.Task
@@ -109,6 +111,12 @@ fun FangCunRoot() {
     var editor by remember { mutableStateOf<EditorRequest?>(null) }
     var detail by remember { mutableStateOf<Pair<Task, LocalDate>?>(null) }
     var showUnfinished by remember { mutableStateOf(false) }
+    var showCourseSheet by remember { mutableStateOf(false) }
+
+    // 学期设置（课表导入用）
+    val semStart by TaskRepository.semesterStart.collectAsState()
+    val semLabel by TaskRepository.semesterLabel.collectAsState()
+    val currentWeek = remember(semStart, today) { TaskRepository.currentTeachingWeek(today) }
 
     // 两列在屏幕上的位置（根坐标），供未完成面板拖放时命中检测
     val columnBounds = remember { mutableStateMapOf<Int, Rect>() }
@@ -222,10 +230,13 @@ fun FangCunRoot() {
         ) {
             TopBar(
                 weekMode = weekMode,
+                currentWeek = currentWeek,
+                semLabel = semLabel,
                 onPrev = { page(-1) },
                 onToday = { pageOffset = 0; weekMode = false },
                 onNext = { page(1) },
                 onToggleWeek = { weekMode = !weekMode },
+                onCourse = { showCourseSheet = true },
                 onUnfinished = { weekMode = false; showUnfinished = true },
             )
             Legend()
@@ -235,6 +246,7 @@ fun FangCunRoot() {
                 WeekView(
                     startDay = today.minusDays(1),
                     today = today,
+                    nowMinute = nowMinute,
                     tasks = tasks,
                     done = done,
                     onJump = { k ->
@@ -368,12 +380,53 @@ fun FangCunRoot() {
         )
     }
 
+    if (showCourseSheet) {
+        CourseSheet(
+            semStart = semStart,
+            semLabel = semLabel,
+            currentWeek = currentWeek,
+            onSetSemester = { d, label ->
+                TaskRepository.setSemester(d, label)
+                toast("学期已设置（自动对齐到周一）")
+            },
+            onSaveCourse = { name, entries ->
+                val sem = TaskRepository.semesterStart.value
+                if (sem == null) {
+                    toast("请先选择开学日期")
+                } else {
+                    val base = System.currentTimeMillis()
+                    val courseTasks = entries.mapIndexed { i, e ->
+                        Task(
+                            id = base + i,
+                            name = name,
+                            startMin = COURSE_PERIODS[e.periodIndex].second.first,
+                            endMin = COURSE_PERIODS[e.periodIndex].second.second,
+                            quadrant = 2, // 课程一律视作重要不紧急
+                            repeat = REPEAT_COURSE,
+                            weekdays = setOf(e.weekday),
+                            date = null,
+                            remindAtStart = true,
+                            remindAhead = false,
+                            note = "",
+                            weeks = e.weeksSet(),
+                            semStart = sem.toString(),
+                        )
+                    }
+                    TaskRepository.upsertAll(courseTasks)
+                    toast("已添加「$name」（${courseTasks.size} 个时间段）")
+                }
+            },
+            onDismiss = { showCourseSheet = false },
+        )
+    }
+
     detail?.let { (t, d) ->
         DetailSheet(
             task = t,
             day = d,
             today = today,
-            finished = done[t.id]?.contains(d.toString()) == true,
+            finished = done[t.id]?.contains(d.toString()) == true ||
+                    t.autoCompleted(d, today, nowMinute),
             onDismiss = { detail = null },
             onEdit = { detail = null; editor = EditorRequest(task = t, date = d) },
             onSaveNote = { note ->
@@ -412,10 +465,13 @@ private fun BackgroundBlobs() {
 @Composable
 private fun TopBar(
     weekMode: Boolean,
+    currentWeek: Int?,
+    semLabel: String,
     onPrev: () -> Unit,
     onToday: () -> Unit,
     onNext: () -> Unit,
     onToggleWeek: () -> Unit,
+    onCourse: () -> Unit,
     onUnfinished: () -> Unit,
 ) {
     Row(
@@ -434,7 +490,8 @@ private fun TopBar(
                 letterSpacing = 3.sp,
             )
             Text(
-                "方寸之间 · 从容不乱",
+                if (currentWeek != null) "${semLabel}学期 · 第${currentWeek}周"
+                else "方寸之间 · 从容不乱",
                 fontSize = 9.sp,
                 color = FC.InkSoft,
                 letterSpacing = 2.sp,
@@ -445,6 +502,7 @@ private fun TopBar(
             CircleButton("今", onToday)
             CircleButton("›", onNext)
             CircleButton(if (weekMode) "日" else "周", onToggleWeek)
+            CircleButton("课", onCourse)
             CircleButton("❗", onUnfinished)
         }
     }

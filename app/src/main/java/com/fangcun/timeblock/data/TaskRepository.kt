@@ -8,11 +8,14 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.time.DayOfWeek
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import java.time.temporal.TemporalAdjusters
 
 /**
  * 数据仓库：内存中持有全部任务，每次变更同步写入内部存储的 JSON 文件。
- * v2：不再预置任何任务；首次从 v1 升级时清掉 v1 预置的课表（id 1..12）。
+ * v4：增加学期设置（第一周周一日期 + 春/秋标签），供课程任务计算教学周。
  */
 object TaskRepository {
 
@@ -32,6 +35,14 @@ object TaskRepository {
     private val _done = MutableStateFlow<Map<Long, Set<String>>>(emptyMap())
     val done: StateFlow<Map<Long, Set<String>>> = _done
 
+    /** 学期第一周周一（null = 未设置） */
+    private val _semesterStart = MutableStateFlow<LocalDate?>(null)
+    val semesterStart: StateFlow<LocalDate?> = _semesterStart
+
+    /** 学期标签："春季" / "秋季" */
+    private val _semesterLabel = MutableStateFlow("春季")
+    val semesterLabel: StateFlow<String> = _semesterLabel
+
     @Synchronized
     fun init(context: Context) {
         if (initialized) return
@@ -45,6 +56,13 @@ object TaskRepository {
 
     fun upsert(task: Task) {
         _tasks.value = _tasks.value.filter { it.id != task.id } + task
+        persist()
+    }
+
+    /** 批量添加（导入课表用，避免多次写盘） */
+    fun upsertAll(list: List<Task>) {
+        val ids = list.map { it.id }.toSet()
+        _tasks.value = _tasks.value.filter { it.id !in ids } + list
         persist()
     }
 
@@ -91,9 +109,26 @@ object TaskRepository {
         persist()
     }
 
+    /** 设置学期：任选日期自动对齐到该周周一 */
+    fun setSemester(anyDayInFirstWeek: LocalDate, label: String) {
+        _semesterStart.value =
+            anyDayInFirstWeek.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+        _semesterLabel.value = label
+        persist()
+    }
+
+    /** 当前教学周（1..16），学期未设置或不在范围内返回 null */
+    fun currentTeachingWeek(today: LocalDate): Int? {
+        val sem = _semesterStart.value ?: return null
+        val diff = ChronoUnit.DAYS.between(sem, today)
+        if (diff < 0) return null
+        val week = (diff / 7 + 1).toInt()
+        return if (week in 1..SEMESTER_WEEKS) week else null
+    }
+
     /**
      * 未完成任务清单：只看昨天及更早（最近 7 天内）的未完成单次任务。
-     * 重复任务会自然再次出现，不列入。
+     * 重复任务/课程会自然再次出现或自动完成，不列入。
      */
     fun unfinished(): List<Pair<Task, LocalDate>> {
         val today = LocalDate.now()
@@ -135,6 +170,12 @@ object TaskRepository {
                 map[key.toLong()] = dates
             }
 
+            root.optJSONObject("semester")?.let { sem ->
+                _semesterStart.value =
+                    runCatching { LocalDate.parse(sem.optString("start")) }.getOrNull()
+                _semesterLabel.value = sem.optString("label", "春季")
+            }
+
             // 清除 v1 预置课表
             val purged = list.filter { it.id !in SEED_ID_RANGE }
             val purgedDone = map.filterKeys { it !in SEED_ID_RANGE }
@@ -154,6 +195,12 @@ object TaskRepository {
         root.put("done", JSONObject().apply {
             _done.value.forEach { (id, dates) -> put(id.toString(), JSONArray(dates.toList())) }
         })
+        _semesterStart.value?.let {
+            root.put("semester", JSONObject().apply {
+                put("start", it.toString())
+                put("label", _semesterLabel.value)
+            })
+        }
         file().writeText(root.toString())
     }
 
