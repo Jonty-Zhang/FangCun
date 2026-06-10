@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">方寸</string>
+    <string name="widget_two_day_desc">今明两日时间表：连点两下色块标记完成，点空白时段快速新建任务</string>
+    <string name="widget_today_desc">今日时间表：连点两下色块标记完成，点空白时段快速新建任务</string>
 </resources>

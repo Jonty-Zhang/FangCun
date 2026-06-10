@@ -28,8 +28,9 @@ class AlarmReceiver : BroadcastReceiver() {
             AlarmScheduler.ACTION_NIGHT_CHECK -> {
                 val items = TaskRepository.unfinished()
                 if (items.isNotEmpty()) NotificationHelper.notifyUnfinished(context, items)
-                // 续上明天的闹钟链
+                // 续上明天的闹钟链，并让小组件跨天刷新
                 AlarmScheduler.refresh(context)
+                com.fangcun.timeblock.widget.WidgetRefresher.refreshBlocking(context)
             }
         }
     }

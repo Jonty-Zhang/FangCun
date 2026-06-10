@@ -1,6 +1,13 @@
 package com.fangcun.timeblock.ui
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -117,6 +124,16 @@ fun FangCunRoot() {
         }
     }
 
+    // 小组件点击空白时段进来时，直接打开预填好时间的新建表单
+    val editorSignal by MainActivity.openEditorSignal.collectAsState()
+    LaunchedEffect(editorSignal) {
+        editorSignal?.let {
+            weekMode = false
+            editor = it
+            MainActivity.openEditorSignal.value = null
+        }
+    }
+
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 
     fun page(delta: Int) {
@@ -228,27 +245,49 @@ fun FangCunRoot() {
                 )
                 Hint("一周任务缩略图（昨天起 7 天）· 点击某天可跳转")
             } else {
-                DayHeaders(days = days, today = today)
-                Spacer(Modifier.height(6.dp))
-                DayPager(
-                    days = days,
-                    today = today,
-                    tasks = tasks,
-                    done = done,
-                    nowMinute = nowMinute,
-                    onPage = { page(it) },
-                    onDetail = { t, d -> detail = t to d },
-                    onToggle = { t, d ->
-                        val nowDone = TaskRepository.toggleDone(t.id, d.toString())
-                        toast(if (nowDone) "「${t.name}」已完成 ✓" else "「${t.name}」恢复未完成")
-                    },
-                    onEdit = { t -> editor = EditorRequest(task = t, date = today) },
-                    onDelete = { t -> TaskRepository.delete(t.id); toast("已删除") },
-                    onReschedule = ::onGridReschedule,
-                    onEmptyDouble = ::onEmptyDoubleTap,
-                    onColumnBounds = { index, rect -> columnBounds[index] = rect },
+                // 翻页动画：向后翻从右滑入，向前翻从左滑入
+                AnimatedContent(
+                    targetState = pageOffset,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                )
+                    transitionSpec = {
+                        if (targetState > initialState) {
+                            (slideInHorizontally(tween(280)) { it } + fadeIn(tween(280))) togetherWith
+                                    (slideOutHorizontally(tween(280)) { -it } + fadeOut(tween(280)))
+                        } else {
+                            (slideInHorizontally(tween(280)) { -it } + fadeIn(tween(280))) togetherWith
+                                    (slideOutHorizontally(tween(280)) { it } + fadeOut(tween(280)))
+                        }
+                    },
+                    label = "pageFlip",
+                ) { offset ->
+                    val pageDays = listOf(
+                        today.plusDays(offset.toLong()),
+                        today.plusDays(offset + 1L)
+                    )
+                    Column(Modifier.fillMaxSize()) {
+                        DayHeaders(days = pageDays, today = today)
+                        Spacer(Modifier.height(6.dp))
+                        DayPager(
+                            days = pageDays,
+                            today = today,
+                            tasks = tasks,
+                            done = done,
+                            nowMinute = nowMinute,
+                            onPage = { page(it) },
+                            onDetail = { t, d -> detail = t to d },
+                            onToggle = { t, d ->
+                                val nowDone = TaskRepository.toggleDone(t.id, d.toString())
+                                toast(if (nowDone) "「${t.name}」已完成 ✓" else "「${t.name}」恢复未完成")
+                            },
+                            onEdit = { t -> editor = EditorRequest(task = t, date = today) },
+                            onDelete = { t -> TaskRepository.delete(t.id); toast("已删除") },
+                            onReschedule = ::onGridReschedule,
+                            onEmptyDouble = ::onEmptyDoubleTap,
+                            onColumnBounds = { index, rect -> columnBounds[index] = rect },
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                        )
+                    }
+                }
                 Hint("双击空白添加 · 单击看备注 · 双击完成 · 长按拖动调时间/换天 · 左右滑动翻天")
             }
         }

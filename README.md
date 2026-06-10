@@ -4,7 +4,7 @@
 
 面向大学生的 Android 时间块管理 App，用四象限组织每天的时间。
 
-当前版本：**2.0**（versionCode 2），各版本改动见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**3.0**（versionCode 3），各版本改动见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 功能
 
@@ -13,6 +13,7 @@
 - 手势操作：双击空白新建、单击看备注、双击完成、长按拖动
 - 未完成清单：拖回时间轴的空闲处即可重新安排
 - 提醒：到点提醒与提前 15 分钟提醒
+- 桌面小组件：双日与单日两种
 
 ## 构建
 
@@ -28,8 +29,8 @@
 
 ## 版本
 
-每个版本对应一个提交和一个标签，用 `git checkout v2.0` 这样的命令可以取回任意版本；`prototype/` 是最早的 HTML 原型。
+每个版本对应一个提交和一个标签，用 `git checkout v3.0` 这样的命令可以取回任意版本；`prototype/` 是最早的 HTML 原型。
 
 ## 技术栈
 
-Kotlin、Jetpack Compose（Material 3）、AlarmManager，数据以 JSON 文件保存在本机。
+Kotlin、Jetpack Compose（Material 3）、Glance、AlarmManager，数据以 JSON 文件保存在本机。

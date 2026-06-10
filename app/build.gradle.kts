@@ -12,8 +12,8 @@ android {
         applicationId = "com.fangcun.timeblock"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "2.0"
+        versionCode = 3
+        versionName = "3.0"
     }
 
     buildTypes {
@@ -42,4 +42,7 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.compose.animation:animation")
+    // 桌面小组件（Glance）
+    implementation("androidx.glance:glance-appwidget:1.1.0")
 }

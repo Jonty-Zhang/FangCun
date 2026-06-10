@@ -2,6 +2,7 @@ package com.fangcun.timeblock.data
 
 import android.content.Context
 import com.fangcun.timeblock.alarm.AlarmScheduler
+import com.fangcun.timeblock.widget.WidgetRefresher
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
@@ -159,5 +160,6 @@ object TaskRepository {
     private fun persist() {
         writeFile()
         AlarmScheduler.refresh(appContext)
+        WidgetRefresher.refresh(appContext)
     }
 }
