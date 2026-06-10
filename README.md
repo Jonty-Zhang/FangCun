@@ -2,4 +2,32 @@
 
 > 方寸之间 · 从容不乱
 
-面向大学生的时间块管理 App。当前为 HTML 交互原型，用浏览器打开 `prototype/index.html` 即可体验。
+面向大学生的 Android 时间块管理 App，用四象限组织每天的时间。
+
+当前版本：**1.0**（versionCode 1），各版本改动见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 功能
+
+- 双日时间轴：今明两天并列，10 个固定时段，15 分钟粒度
+- 四象限配色：重要紧急（红）、重要不紧急（黄）、紧急不重要（蓝）、不重要不紧急（绿）
+- 手势操作：双击空白新建、单击看备注、双击完成、长按拖动
+
+## 构建
+
+需要 JDK 17 或更高版本和 Android SDK 35，支持 Android 8.0（API 26）及以上的手机。
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+产物位于 `app/build/outputs/apk/debug/app-debug.apk`，也可以用 Android Studio 打开仓库根目录直接运行。
+
+国产手机需在系统设置里为“方寸”开启自启动、后台活动和通知权限，提醒才能准时弹出。
+
+## 版本
+
+每个版本对应一个提交和一个标签，用 `git checkout v1.0` 这样的命令可以取回任意版本；`prototype/` 是最早的 HTML 原型。
+
+## 技术栈
+
+Kotlin、Jetpack Compose（Material 3）、AlarmManager，数据以 JSON 文件保存在本机。
