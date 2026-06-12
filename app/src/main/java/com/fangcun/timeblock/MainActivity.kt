@@ -1,9 +1,13 @@
 package com.fangcun.timeblock
 
+import android.app.NotificationManager
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -41,8 +45,27 @@ class MainActivity : ComponentActivity() {
         NotificationHelper.ensureChannel(this)
         AlarmScheduler.refresh(this)
         requestNotificationPermissionIfNeeded()
+        requestFullScreenIntentIfNeeded()
         handleIntent(intent)
         setContent { FangCunRoot() }
+    }
+
+    /** Android 14+ 可能默认禁用全屏通知，引导用户去系统设置开启 */
+    private fun requestFullScreenIntentIfNeeded() {
+        if (Build.VERSION.SDK_INT < 34) return
+        val nm = getSystemService(NotificationManager::class.java)
+        if (nm.canUseFullScreenIntent()) return
+        Toast.makeText(
+            this,
+            "请允许「全屏通知」，否则熄屏时提醒无法点亮屏幕弹出",
+            Toast.LENGTH_LONG
+        ).show()
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
+                    .setData(Uri.parse("package:$packageName"))
+            )
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
