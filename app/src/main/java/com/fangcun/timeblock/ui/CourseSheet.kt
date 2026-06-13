@@ -99,11 +99,7 @@ fun CourseSheet(
 
     fun currentEntry() = CourseEntry(weekday, periodIndex, weekMode, weekFrom, weekTo)
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xF5FFFFFF),
-    ) {
+    DragDismissSheet(onDismiss = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()

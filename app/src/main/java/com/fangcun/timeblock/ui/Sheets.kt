@@ -115,16 +115,11 @@ fun TaskEditorSheet(
 
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = SheetColor,
-    ) {
+    DragDismissSheet(onDismiss = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .imePadding()
                 .padding(horizontal = 18.dp)
                 .padding(bottom = 18.dp)
         ) {
@@ -541,16 +536,11 @@ fun DetailSheet(
     var note by remember(task.id) { mutableStateOf(task.note) }
     val q = FC.quads[task.quadrant] ?: FC.quads[1]!!
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = SheetColor,
-    ) {
+    DragDismissSheet(onDismiss = onDismiss) {
         Column(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .imePadding()
                 .padding(horizontal = 18.dp)
                 .padding(bottom = 18.dp)
         ) {
