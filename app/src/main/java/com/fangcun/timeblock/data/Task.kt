@@ -60,12 +60,24 @@ data class Task(
     val weeks: Set<Int> = emptySet(),
     /** 课程任务：所属学期第一周周一的日期 yyyy-MM-dd */
     val semStart: String? = null,
+    /** 每天/每周循环：生效起始日期（含），null = 不限 */
+    val startDate: String? = null,
+    /** 每天/每周循环：截止日期（含），null = 永不结束 */
+    val endDate: String? = null,
 ) {
     val hasReminder: Boolean get() = remindAtStart || remindAhead
 
+    private fun inRange(d: LocalDate): Boolean {
+        startDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?.let { if (d.isBefore(it)) return false }
+        endDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+            ?.let { if (d.isAfter(it)) return false }
+        return true
+    }
+
     fun occursOn(d: LocalDate): Boolean = when (repeat) {
-        REPEAT_DAILY -> true
-        REPEAT_WEEKLY -> d.dayOfWeek.value in weekdays
+        REPEAT_DAILY -> inRange(d)
+        REPEAT_WEEKLY -> d.dayOfWeek.value in weekdays && inRange(d)
         REPEAT_COURSE -> {
             val sem = semStart?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             if (sem == null) false
@@ -85,6 +97,15 @@ data class Task(
     fun autoCompleted(day: LocalDate, today: LocalDate, nowMinute: Int): Boolean {
         if (repeat != REPEAT_COURSE) return false
         return day.isBefore(today) || (day == today && endMin <= nowMinute)
+    }
+
+    /** 每天/每周循环的周期描述，如 "至 6月30日" / "无限期" */
+    fun recurRangeText(): String {
+        val s = startDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val e = endDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+        val from = s?.let { "${it.monthValue}月${it.dayOfMonth}日起" } ?: ""
+        val to = e?.let { "至${it.monthValue}月${it.dayOfMonth}日" } ?: "无限期"
+        return listOf(from, to).filter { it.isNotEmpty() }.joinToString(" ")
     }
 
     /** 课程周数的可读描述，如 "第1-16周" / "第4-8周(单)" */
@@ -115,6 +136,8 @@ data class Task(
         put("note", note)
         put("weeks", JSONArray(weeks.toList()))
         put("semStart", semStart ?: JSONObject.NULL)
+        put("startDate", startDate ?: JSONObject.NULL)
+        put("endDate", endDate ?: JSONObject.NULL)
     }
 
     companion object {
@@ -141,6 +164,8 @@ data class Task(
                 note = o.optString("note", ""),
                 weeks = intSet("weeks"),
                 semStart = if (o.isNull("semStart")) null else o.optString("semStart"),
+                startDate = if (o.isNull("startDate")) null else o.optString("startDate"),
+                endDate = if (o.isNull("endDate")) null else o.optString("endDate"),
             )
         }
     }

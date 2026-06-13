@@ -23,6 +23,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -226,25 +227,29 @@ private fun DayColumn(
             }
         }
 
-        // 任务色块
+        // 任务色块。dayTasks 每次取当前数据，layoutDay 随之重算；
+        // 每块用 key(任务id) 绑定稳定身份，删除后不会残留旧组件子树（v4.2 修复）。
         val dayKey = day.toString()
-        val placed = remember(tasks, day) { layoutDay(tasks.filter { it.occursOn(day) }) }
+        val dayTasks = tasks.filter { it.occursOn(day) }
+        val placed = remember(dayTasks) { layoutDay(dayTasks) }
         placed.forEach { p ->
-            TaskBlock(
-                placed = p,
-                day = day,
-                otherDay = otherDay,
-                isToday = isToday,
-                finished = done[p.task.id]?.contains(dayKey) == true ||
-                        p.task.autoCompleted(day, today, nowMinute),
-                colWidthPx = widthPx,
-                colHeightPx = heightPx,
-                onDetail = onDetail,
-                onToggle = onToggle,
-                onEdit = onEdit,
-                onDelete = onDelete,
-                onReschedule = onReschedule,
-            )
+            key(p.task.id) {
+                TaskBlock(
+                    placed = p,
+                    day = day,
+                    otherDay = otherDay,
+                    isToday = isToday,
+                    finished = done[p.task.id]?.contains(dayKey) == true ||
+                            p.task.autoCompleted(day, today, nowMinute),
+                    colWidthPx = widthPx,
+                    colHeightPx = heightPx,
+                    onDetail = onDetail,
+                    onToggle = onToggle,
+                    onEdit = onEdit,
+                    onDelete = onDelete,
+                    onReschedule = onReschedule,
+                )
+            }
         }
 
         // 当前时间线（仅今天）

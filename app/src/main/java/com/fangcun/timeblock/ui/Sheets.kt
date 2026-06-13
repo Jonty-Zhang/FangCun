@@ -97,6 +97,19 @@ fun TaskEditorSheet(
     var note by remember { mutableStateOf(initial?.note ?: "") }
     var showDatePicker by remember { mutableStateOf(false) }
 
+    // 循环任务（每天/每周）的生效区间
+    var recurStart by remember {
+        mutableStateOf(initial?.startDate?.let(LocalDate::parse) ?: request.date)
+    }
+    // 0=永不结束 1=截止日期 2=循环固定次数
+    var endMode by remember { mutableIntStateOf(if (initial?.endDate != null) 1 else 0) }
+    var recurEnd by remember {
+        mutableStateOf(initial?.endDate?.let(LocalDate::parse) ?: request.date.plusMonths(3))
+    }
+    var recurCount by remember { mutableIntStateOf(4) }
+    var showStartPicker by remember { mutableStateOf(false) }
+    var showEndPicker by remember { mutableStateOf(false) }
+
     fun toast(msg: String) = Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
 
     ModalBottomSheet(
@@ -271,6 +284,73 @@ fun TaskEditorSheet(
                     }
                 }
             }
+
+            // 循环任务的生效区间（每天/每周）
+            if (!isCourse && repeat != REPEAT_ONCE) {
+                val unit = if (repeat == REPEAT_WEEKLY) "周" else "天"
+                Spacer(Modifier.height(11.dp))
+                FieldLabel("开始日期（仅此日及之后生效）")
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .glass(RoundedCornerShape(12.dp), 0.5f, 0.35f)
+                        .clickable { showStartPicker = true }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        "${recurStart.monthValue}月${recurStart.dayOfMonth}日 星期${FC.WeekdayNames[recurStart.dayOfWeek.value - 1]}",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = FC.Ink,
+                    )
+                }
+                Spacer(Modifier.height(11.dp))
+
+                FieldLabel("结束")
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    SegPill("永不结束", endMode == 0, Modifier.weight(1f)) { endMode = 0 }
+                    SegPill("截止日期", endMode == 1, Modifier.weight(1f)) { endMode = 1 }
+                    SegPill("循环${unit}数", endMode == 2, Modifier.weight(1f)) { endMode = 2 }
+                }
+                if (endMode == 1) {
+                    Spacer(Modifier.height(7.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .glass(RoundedCornerShape(12.dp), 0.5f, 0.35f)
+                            .clickable { showEndPicker = true }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "截止：${recurEnd.monthValue}月${recurEnd.dayOfMonth}日",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = FC.Ink,
+                        )
+                    }
+                }
+                if (endMode == 2) {
+                    Spacer(Modifier.height(7.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center,
+                    ) {
+                        StepBtn("－") { if (recurCount > 1) recurCount-- }
+                        Text(
+                            "共 $recurCount $unit",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = FC.Ink,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.width(120.dp),
+                        )
+                        StepBtn("＋") { if (recurCount < 365) recurCount++ }
+                    }
+                }
+            }
             Spacer(Modifier.height(11.dp))
 
             FieldLabel("备注（可选）")
@@ -296,10 +376,24 @@ fun TaskEditorSheet(
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 SheetButton("取消", false, Modifier.weight(1f)) { onDismiss() }
                 SheetButton("保存", true, Modifier.weight(1f)) {
+                    // 计算循环任务的生效区间
+                    val isRecur = !isCourse && repeat != REPEAT_ONCE
+                    val finalStart = if (isRecur) recurStart.toString() else null
+                    val finalEnd: String? = when {
+                        !isRecur -> null
+                        endMode == 1 -> recurEnd.toString()
+                        endMode == 2 -> if (repeat == REPEAT_WEEKLY)
+                            recurStart.plusWeeks(recurCount.toLong()).minusDays(1).toString()
+                        else
+                            recurStart.plusDays(recurCount.toLong() - 1).toString()
+                        else -> null
+                    }
                     when {
                         name.isBlank() -> toast("请输入任务名称")
                         endMin <= startMin -> toast("结束时间要晚于开始时间")
                         repeat == REPEAT_WEEKLY && weekdays.isEmpty() -> toast("每周重复请至少选一天")
+                        isRecur && endMode == 1 && recurEnd.isBefore(recurStart) ->
+                            toast("截止日期要不早于开始日期")
                         else -> onSave(
                             Task(
                                 id = initial?.id ?: System.currentTimeMillis(),
@@ -319,6 +413,8 @@ fun TaskEditorSheet(
                                 note = note.trim(),
                                 weeks = if (isCourse) initial!!.weeks else emptySet(),
                                 semStart = if (isCourse) initial!!.semStart else null,
+                                startDate = finalStart,
+                                endDate = finalEnd,
                             )
                         )
                     }
@@ -347,6 +443,63 @@ fun TaskEditorSheet(
         ) {
             DatePicker(state = pickerState)
         }
+    }
+
+    if (showStartPicker) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = recurStart.toEpochDay() * 86_400_000L
+        )
+        DatePickerDialog(
+            onDismissRequest = { showStartPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let {
+                        recurStart = LocalDate.ofEpochDay(it / 86_400_000L)
+                    }
+                    showStartPicker = false
+                }) { Text("确定") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStartPicker = false }) { Text("取消") }
+            },
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+
+    if (showEndPicker) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = recurEnd.toEpochDay() * 86_400_000L
+        )
+        DatePickerDialog(
+            onDismissRequest = { showEndPicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let {
+                        recurEnd = LocalDate.ofEpochDay(it / 86_400_000L)
+                    }
+                    showEndPicker = false
+                }) { Text("确定") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEndPicker = false }) { Text("取消") }
+            },
+        ) {
+            DatePicker(state = pickerState)
+        }
+    }
+}
+
+@Composable
+private fun StepBtn(label: String, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .glass(RoundedCornerShape(12.dp), 0.5f, 0.35f)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = FC.Ink)
     }
 }
 
@@ -402,9 +555,9 @@ fun DetailSheet(
             Spacer(Modifier.height(4.dp))
 
             val repeatText = when (task.repeat) {
-                REPEAT_DAILY -> "每天重复"
+                REPEAT_DAILY -> "每天重复 · ${task.recurRangeText()}"
                 REPEAT_WEEKLY -> "每周" + task.weekdays.sorted()
-                    .joinToString("、") { FC.WeekdayNames[it - 1] }
+                    .joinToString("、") { FC.WeekdayNames[it - 1] } + " · " + task.recurRangeText()
                 REPEAT_COURSE -> "课程 · 周" + task.weekdays.sorted()
                     .joinToString("、") { FC.WeekdayNames[it - 1] } + " · " + task.courseWeeksText()
                 else -> dayLabel(day, today)
