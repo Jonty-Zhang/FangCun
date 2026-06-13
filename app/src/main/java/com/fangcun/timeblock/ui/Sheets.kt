@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -25,6 +26,7 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -48,6 +50,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -333,21 +336,40 @@ fun TaskEditorSheet(
                 }
                 if (endMode == 2) {
                     Spacer(Modifier.height(7.dp))
+                    // 直接输入数字 + 步进 + 常用快捷
                     Row(
                         Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         StepBtn("－") { if (recurCount > 1) recurCount-- }
-                        Text(
-                            "共 $recurCount $unit",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = FC.Ink,
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier.width(120.dp),
+                        OutlinedTextField(
+                            value = if (recurCount == 0) "" else recurCount.toString(),
+                            onValueChange = { s ->
+                                val n = s.filter { it.isDigit() }.take(3).toIntOrNull() ?: 0
+                                recurCount = n.coerceIn(0, 365)
+                            },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            textStyle = LocalTextStyle.current.copy(
+                                textAlign = TextAlign.Center,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = FC.Ink,
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = fieldColors(),
+                            modifier = Modifier.weight(1f),
                         )
+                        Text(unit, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = FC.Ink)
                         StepBtn("＋") { if (recurCount < 365) recurCount++ }
+                    }
+                    Spacer(Modifier.height(7.dp))
+                    val quick = if (repeat == REPEAT_WEEKLY) listOf(4, 8, 12, 16) else listOf(7, 14, 30, 100)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        quick.forEach { n ->
+                            SegPill("$n$unit", recurCount == n, Modifier.weight(1f)) { recurCount = n }
+                        }
                     }
                 }
             }
