@@ -305,26 +305,14 @@ private fun TaskBlock(
     val textColor = if (finished) FC.DoneText else q.text
     val gradient = if (finished) FC.DoneGradient else q.gradient
 
+    val pxPer15 = colHeightPx * 15f / DAY_TOTAL
     Box(
         Modifier
             .offset { IntOffset(leftPx.roundToInt(), topPx.roundToInt()) }
             .width(with(density) { blockWidthPx.toDp() })
             .height(with(density) { blockHeightPx.toDp() })
             .zIndex(if (dragging) 10f else 1f)
-            .graphicsLayer {
-                translationX = drag.x
-                translationY = drag.y
-                if (dragging) {
-                    scaleX = 1.05f; scaleY = 1.05f
-                    shadowElevation = 24f
-                    alpha = 0.95f
-                } else if (!isToday) {
-                    alpha = 0.55f
-                }
-            }
-            .clip(shape)
-            .background(Brush.linearGradient(gradient))
-            .border(1.dp, Color(0xB3FFFFFF), shape)
+            // 手势层固定不动：命中区不随色块漂移，拖动落点才精准（v4.5 修复）
             .pointerInput(t.id, day) {
                 detectTapGestures(
                     onTap = { onDetail(t, day) },
@@ -346,14 +334,14 @@ private fun TaskBlock(
                         if (abs(dx) < 24f && abs(dy) < 24f) {
                             menuOpen = true
                         } else {
-                            // 横向过半列宽 → 换天；纵向位移按 15 分钟取整 → 调时间
+                            // 横向过半列宽 → 换天；纵向按 15 分钟取整 → 调时间
                             val threshold = colWidthPx * 0.45f
                             val toDay = when {
                                 dx > threshold && otherDay > day -> otherDay
                                 dx < -threshold && otherDay < day -> otherDay
                                 else -> day
                             }
-                            val dyMin = ((dy / colHeightPx * DAY_TOTAL) / 15f).roundToInt() * 15
+                            val dyMin = (dy / pxPer15).roundToInt() * 15
                             onReschedule(t, day, toDay, t.startMin + dyMin)
                         }
                     },
@@ -361,6 +349,24 @@ private fun TaskBlock(
                 )
             }
     ) {
+        // 视觉层：跟手移动，纵向实时吸附到 15 分钟格（所见即所得）
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    translationX = drag.x
+                    translationY = if (dragging) (drag.y / pxPer15).roundToInt() * pxPer15 else 0f
+                    if (dragging) {
+                        shadowElevation = 24f
+                        alpha = 0.96f
+                    } else if (!isToday) {
+                        alpha = 0.55f
+                    }
+                }
+                .clip(shape)
+                .background(Brush.linearGradient(gradient))
+                .border(1.dp, Color(0xB3FFFFFF), shape)
+        ) {
         if (dur <= 45) {
             // 短任务：单行排版
             Row(
@@ -413,14 +419,15 @@ private fun TaskBlock(
             }
         }
 
-        if (finished) {
-            Text(
-                "✓",
-                fontSize = 9.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = textColor,
-                modifier = Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 5.dp),
-            )
+            if (finished) {
+                Text(
+                    "✓",
+                    fontSize = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = textColor,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = 3.dp, end = 5.dp),
+                )
+            }
         }
 
         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
