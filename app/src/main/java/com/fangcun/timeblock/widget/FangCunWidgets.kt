@@ -4,6 +4,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -135,8 +137,9 @@ private fun WidgetContent(context: Context, dayCount: Int) {
     val now = LocalDateTime.now()
     val today = now.toLocalDate()
     val nowMinute = now.hour * 60 + now.minute
-    val tasks = TaskRepository.tasks.value
-    val done = TaskRepository.done.value
+    // 用 collectAsState 订阅数据：app 内增删改后小组件实时重组刷新（v4.7 修复）
+    val tasks by TaskRepository.tasks.collectAsState()
+    val done by TaskRepository.done.collectAsState()
     val days = (0 until dayCount).map { today.plusDays(it.toLong()) }
 
     val rootPad = 8.dp
