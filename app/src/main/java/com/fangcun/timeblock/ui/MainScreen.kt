@@ -92,6 +92,7 @@ fun FangCunRoot() {
 
     var pageOffset by remember { mutableIntStateOf(0) }
     var weekMode by remember { mutableStateOf(false) }
+    var weekOffset by remember { mutableIntStateOf(0) } // 周视图的周偏移（0=本周）
 
     // 每 30 秒刷新一次"现在"（驱动当前时间线、跨天刷新）
     var now by remember { mutableStateOf(LocalDateTime.now()) }
@@ -233,9 +234,9 @@ fun FangCunRoot() {
                 currentWeek = currentWeek,
                 semLabel = semLabel,
                 onPrev = { page(-1) },
-                onToday = { pageOffset = 0; weekMode = false },
+                onToday = { pageOffset = 0; weekOffset = 0; weekMode = false },
                 onNext = { page(1) },
-                onToggleWeek = { weekMode = !weekMode },
+                onToggleWeek = { if (!weekMode) weekOffset = 0; weekMode = !weekMode },
                 onCourse = { showCourseSheet = true },
                 onUnfinished = { weekMode = false; showUnfinished = true },
             )
@@ -243,19 +244,23 @@ fun FangCunRoot() {
             Spacer(Modifier.height(6.dp))
 
             if (weekMode) {
+                // 周视图起点：昨天 + 周偏移；onJump 的第 k 列相对今天的天数 = weekOffset*7 - 1 + k
+                val weekStart = today.minusDays(1).plusDays(weekOffset * 7L)
                 WeekView(
-                    startDay = today.minusDays(1),
+                    startDay = weekStart,
                     today = today,
                     nowMinute = nowMinute,
                     tasks = tasks,
                     done = done,
                     onJump = { k ->
-                        pageOffset = (k - 1).coerceIn(MIN_PAGE_OFFSET, MAX_PAGE_OFFSET)
+                        pageOffset = (weekOffset * 7 - 1 + k).coerceIn(MIN_PAGE_OFFSET, MAX_PAGE_OFFSET)
                         weekMode = false
                     },
+                    onWeekPage = { weekOffset = (weekOffset + it).coerceIn(-4, 8) },
+                    onReschedule = ::onGridReschedule,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                 )
-                Hint("一周任务缩略图（昨天起 7 天）· 点击某天可跳转")
+                Hint("一周缩略图（可左右滑动翻周）· 点某天跳转 · 长按色块可拖动改期")
             } else {
                 // 翻页动画：向后翻从右滑入，向前翻从左滑入
                 AnimatedContent(

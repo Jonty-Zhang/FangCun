@@ -24,6 +24,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -102,6 +103,8 @@ fun DayPager(
     onColumnBounds: (Int, Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // 正在拖动色块的那一列；拖动时整列提升 zIndex，使色块能浮到邻列之上（v4.6）
+    var draggingCol by remember { mutableIntStateOf(-1) }
     Row(
         modifier.pointerInputSwipe(onPage)
     ) {
@@ -126,7 +129,11 @@ fun DayPager(
                     onReschedule = onReschedule,
                     onEmptyDouble = onEmptyDouble,
                     onBounds = { rect -> onColumnBounds(index, rect) },
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    onDragStateChange = { d -> draggingCol = if (d) index else -1 },
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .zIndex(if (draggingCol == index) 1f else 0f),
                 )
             }
         }
@@ -179,14 +186,15 @@ private fun DayColumn(
     onReschedule: (Task, LocalDate, LocalDate, Int) -> Unit,
     onEmptyDouble: (LocalDate, Int) -> Unit,
     onBounds: (Rect) -> Unit,
+    onDragStateChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(16.dp)
     BoxWithConstraints(
         modifier
             .onGloballyPositioned { onBounds(it.boundsInRoot()) }
-            .clip(shape)
-            .background(Color(0x4DFFFFFF))
+            // 不裁剪：拖动中的色块要能越过列边界浮到邻列之上（v4.6）
+            .background(Color(0x4DFFFFFF), shape)
             .border(1.dp, Color(0x80FFFFFF), shape)
             .pointerInput(day) {
                 detectTapGestures(
@@ -248,6 +256,7 @@ private fun DayColumn(
                     onEdit = onEdit,
                     onDelete = onDelete,
                     onReschedule = onReschedule,
+                    onDragStateChange = onDragStateChange,
                 )
             }
         }
@@ -281,6 +290,7 @@ private fun TaskBlock(
     onEdit: (Task) -> Unit,
     onDelete: (Task) -> Unit,
     onReschedule: (Task, LocalDate, LocalDate, Int) -> Unit,
+    onDragStateChange: (Boolean) -> Unit,
 ) {
     val t = placed.task
     val density = LocalDensity.current
@@ -321,13 +331,14 @@ private fun TaskBlock(
             }
             .pointerInput(t.id, day) {
                 detectDragGesturesAfterLongPress(
-                    onDragStart = { dragging = true; drag = Offset.Zero },
+                    onDragStart = { dragging = true; drag = Offset.Zero; onDragStateChange(true) },
                     onDrag = { change, amount ->
                         change.consume()
                         drag += amount
                     },
                     onDragEnd = {
                         dragging = false
+                        onDragStateChange(false)
                         val dx = drag.x
                         val dy = drag.y
                         drag = Offset.Zero
@@ -345,7 +356,7 @@ private fun TaskBlock(
                             onReschedule(t, day, toDay, t.startMin + dyMin)
                         }
                     },
-                    onDragCancel = { dragging = false; drag = Offset.Zero },
+                    onDragCancel = { dragging = false; onDragStateChange(false); drag = Offset.Zero },
                 )
             }
     ) {
