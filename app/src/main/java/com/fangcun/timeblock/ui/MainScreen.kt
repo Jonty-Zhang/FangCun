@@ -244,22 +244,38 @@ fun FangCunRoot() {
             Spacer(Modifier.height(6.dp))
 
             if (weekMode) {
-                // 周视图起点：昨天 + 周偏移；onJump 的第 k 列相对今天的天数 = weekOffset*7 - 1 + k
-                val weekStart = today.minusDays(1).plusDays(weekOffset * 7L)
-                WeekView(
-                    startDay = weekStart,
-                    today = today,
-                    nowMinute = nowMinute,
-                    tasks = tasks,
-                    done = done,
-                    onJump = { k ->
-                        pageOffset = (weekOffset * 7 - 1 + k).coerceIn(MIN_PAGE_OFFSET, MAX_PAGE_OFFSET)
-                        weekMode = false
-                    },
-                    onWeekPage = { weekOffset = (weekOffset + it).coerceIn(-4, 8) },
-                    onReschedule = ::onGridReschedule,
+                // 翻周动画：向后翻从右滑入，向前翻从左滑入（仿日视图）
+                AnimatedContent(
+                    targetState = weekOffset,
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                )
+                    transitionSpec = {
+                        if (targetState > initialState) {
+                            (slideInHorizontally(tween(280)) { it } + fadeIn(tween(280))) togetherWith
+                                    (slideOutHorizontally(tween(280)) { -it } + fadeOut(tween(280)))
+                        } else {
+                            (slideInHorizontally(tween(280)) { -it } + fadeIn(tween(280))) togetherWith
+                                    (slideOutHorizontally(tween(280)) { it } + fadeOut(tween(280)))
+                        }
+                    },
+                    label = "weekFlip",
+                ) { offset ->
+                    // 周视图起点：昨天 + 周偏移；onJump 第 k 列相对今天天数 = offset*7 - 1 + k
+                    val weekStart = today.minusDays(1).plusDays(offset * 7L)
+                    WeekView(
+                        startDay = weekStart,
+                        today = today,
+                        nowMinute = nowMinute,
+                        tasks = tasks,
+                        done = done,
+                        onJump = { k ->
+                            pageOffset = (offset * 7 - 1 + k).coerceIn(MIN_PAGE_OFFSET, MAX_PAGE_OFFSET)
+                            weekMode = false
+                        },
+                        onWeekPage = { weekOffset = (weekOffset + it).coerceIn(-4, 8) },
+                        onReschedule = ::onGridReschedule,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 Hint("一周缩略图（可左右滑动翻周）· 点某天跳转 · 长按色块可拖动改期")
             } else {
                 // 翻页动画：向后翻从右滑入，向前翻从左滑入
@@ -334,6 +350,10 @@ fun FangCunRoot() {
                 onMoveTo = { task, target ->
                     TaskRepository.moveTo(task.id, target.toString())
                     toast("「${task.name}」已移到${dayLabel(target, today)}")
+                },
+                onToggleDone = { task, day ->
+                    TaskRepository.toggleDone(task.id, day.toString())
+                    toast("「${task.name}」已完成 ✓")
                 },
                 onDismiss = { showUnfinished = false },
                 onDragStart = { task, pos -> panelDrag = PanelDrag(task, pos) },

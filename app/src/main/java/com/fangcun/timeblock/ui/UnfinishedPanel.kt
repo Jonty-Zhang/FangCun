@@ -3,6 +3,7 @@ package com.fangcun.timeblock.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +54,7 @@ fun UnfinishedPanel(
     today: LocalDate,
     dragInProgress: Boolean,
     onMoveTo: (Task, LocalDate) -> Unit,
+    onToggleDone: (Task, LocalDate) -> Unit,
     onDismiss: () -> Unit,
     onDragStart: (Task, Offset) -> Unit,
     onDragMove: (Offset) -> Unit,
@@ -87,7 +89,7 @@ fun UnfinishedPanel(
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(
-                "长按条目拖到上方时间表的空闲时段，松手即按落点安排",
+                "双击条目标记完成 · 长按拖到上方时间表的空闲时段安排",
                 fontSize = 9.5.sp,
                 color = FC.InkSoft,
                 textAlign = TextAlign.Center,
@@ -122,6 +124,7 @@ fun UnfinishedPanel(
                             day = day,
                             today = today,
                             onMoveTo = onMoveTo,
+                            onToggleDone = onToggleDone,
                             onDragStart = onDragStart,
                             onDragMove = onDragMove,
                             onDragEnd = onDragEnd,
@@ -143,6 +146,7 @@ private fun PanelItem(
     day: LocalDate,
     today: LocalDate,
     onMoveTo: (Task, LocalDate) -> Unit,
+    onToggleDone: (Task, LocalDate) -> Unit,
     onDragStart: (Task, Offset) -> Unit,
     onDragMove: (Offset) -> Unit,
     onDragEnd: () -> Unit,
@@ -155,6 +159,9 @@ private fun PanelItem(
         Modifier
             .fillMaxWidth()
             .onGloballyPositioned { originInRoot = it.positionInRoot() }
+            .pointerInput(task.id, day) {
+                detectTapGestures(onDoubleTap = { onToggleDone(task, day) })
+            }
             .pointerInput(task.id, day) {
                 detectDragGesturesAfterLongPress(
                     onDragStart = { offset -> onDragStart(task, originInRoot + offset) },

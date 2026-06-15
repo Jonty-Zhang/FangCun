@@ -4,7 +4,7 @@
 
 面向大学生的 Android 时间块管理 App，用四象限组织每天的时间。
 
-当前版本：**4.7**（versionCode 11），各版本改动见 [CHANGELOG.md](CHANGELOG.md)。
+当前版本：**4.8**（versionCode 12），各版本改动见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 功能
 
@@ -32,7 +32,7 @@
 
 ## 版本
 
-每个版本对应一个提交和一个标签，用 `git checkout v4.7` 这样的命令可以取回任意版本；`prototype/` 是最早的 HTML 原型。
+每个版本对应一个提交和一个标签，用 `git checkout v4.8` 这样的命令可以取回任意版本；`prototype/` 是最早的 HTML 原型。
 
 ## 技术栈
 
