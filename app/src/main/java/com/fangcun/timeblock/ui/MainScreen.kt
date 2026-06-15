@@ -273,7 +273,6 @@ fun DayBoard(now: LocalDateTime) {
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
-                Hint("一周缩略图（可左右滑动翻周）· 点某天跳转 · 长按色块可拖动改期")
             } else {
                 // 翻页动画：向后翻从右滑入，向前翻从左滑入
                 AnimatedContent(
@@ -318,7 +317,6 @@ fun DayBoard(now: LocalDateTime) {
                         )
                     }
                 }
-                Hint("双击空白添加 · 单击看备注 · 双击完成 · 长按拖动调时间/换天 · 左右滑动翻天")
             }
         }
 
@@ -498,9 +496,9 @@ private fun BottomTabBar(tab: Int, onSelect: (Int) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), 0.7f, 0.5f)
+            .glass(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp), 0.7f, 0.5f)
             .navigationBarsPadding()
-            .padding(vertical = 7.dp),
+            .padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceEvenly,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -511,17 +509,18 @@ private fun BottomTabBar(tab: Int, onSelect: (Int) -> Unit) {
 
 @Composable
 private fun TabItem(icon: String, label: String, selected: Boolean, onClick: () -> Unit) {
-    Column(
+    // 紧凑单行：图标 + 标签横排，整体高度更矮，给上方日程让出空间（v5.1）
+    Row(
         Modifier
             .clickable(onClick = onClick)
-            .padding(horizontal = 28.dp, vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(horizontal = 22.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(icon, fontSize = 19.sp)
-        Spacer(Modifier.height(2.dp))
+        Text(icon, fontSize = 15.sp)
         Text(
             label,
-            fontSize = 11.sp,
+            fontSize = 12.5.sp,
             fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
             color = if (selected) FC.Accent else FC.InkSoft,
         )
@@ -629,19 +628,6 @@ private fun Legend() {
             }
         }
     }
-}
-
-@Composable
-private fun Hint(text: String) {
-    Text(
-        text,
-        fontSize = 9.sp,
-        color = FC.InkSoft,
-        textAlign = TextAlign.Center,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp),
-    )
 }
 
 @Composable
