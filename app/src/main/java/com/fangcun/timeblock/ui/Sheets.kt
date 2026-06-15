@@ -97,6 +97,7 @@ fun TaskEditorSheet(
     var weekdays by remember { mutableStateOf(initial?.weekdays ?: emptySet()) }
     var remindAtStart by remember { mutableStateOf(initial?.remindAtStart ?: true) }
     var remindAhead by remember { mutableStateOf(initial?.remindAhead ?: false) }
+    var inCountdown by remember { mutableStateOf(initial?.inCountdown ?: false) }
     var note by remember { mutableStateOf(initial?.note ?: "") }
     var showDatePicker by remember { mutableStateOf(false) }
 
@@ -388,6 +389,12 @@ fun TaskEditorSheet(
             FieldLabel("提醒")
             SwitchRow("到点提醒（任务开始时）", remindAtStart) { remindAtStart = it }
             SwitchRow("提前 15 分钟提醒", remindAhead) { remindAhead = it }
+
+            // 加入倒计时：仅单次任务（以当天结束时间为截止），与倒计时板块双向同步
+            if (!isCourse && repeat == REPEAT_ONCE) {
+                Spacer(Modifier.height(4.dp))
+                SwitchRow("加入倒计时清单", inCountdown) { inCountdown = it }
+            }
             Spacer(Modifier.height(14.dp))
 
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
@@ -432,6 +439,7 @@ fun TaskEditorSheet(
                                 semStart = if (isCourse) initial!!.semStart else null,
                                 startDate = finalStart,
                                 endDate = finalEnd,
+                                inCountdown = repeat == REPEAT_ONCE && inCountdown,
                             )
                         )
                     }

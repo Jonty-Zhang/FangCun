@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +35,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,24 +87,18 @@ fun dayLabel(d: LocalDate, today: LocalDate): String =
         else -> "${d.monthValue}月${d.dayOfMonth}日"
     }
 
+/** 日程板块（原 FangCunRoot 主体）。now 由外层 Tab 容器统一驱动 */
 @Composable
-fun FangCunRoot() {
+fun DayBoard(now: LocalDateTime) {
     val context = LocalContext.current
     val tasks by TaskRepository.tasks.collectAsState()
     val done by TaskRepository.done.collectAsState()
 
-    var pageOffset by remember { mutableIntStateOf(0) }
-    var weekMode by remember { mutableStateOf(false) }
-    var weekOffset by remember { mutableIntStateOf(0) } // 周视图的周偏移（0=本周）
+    // 用 rememberSaveable 保留浏览位置：切到倒计时再切回来仍停在原来那天/周视图
+    var pageOffset by rememberSaveable { mutableIntStateOf(0) }
+    var weekMode by rememberSaveable { mutableStateOf(false) }
+    var weekOffset by rememberSaveable { mutableIntStateOf(0) } // 周视图的周偏移（0=本周）
 
-    // 每 30 秒刷新一次"现在"（驱动当前时间线、跨天刷新）
-    var now by remember { mutableStateOf(LocalDateTime.now()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            now = LocalDateTime.now()
-            delay(30_000)
-        }
-    }
     val today = now.toLocalDate()
     val nowMinute = now.hour * 60 + now.minute
     val days = listOf(
@@ -226,7 +223,7 @@ fun FangCunRoot() {
         Column(
             Modifier
                 .fillMaxSize()
-                .systemBarsPadding()
+                .statusBarsPadding()
                 .padding(horizontal = 10.dp)
         ) {
             TopBar(
@@ -459,6 +456,74 @@ fun FangCunRoot() {
                 detail = null
                 toast("备注已保存")
             },
+        )
+    }
+}
+
+/* ---------------- 应用入口：底部双板块 ---------------- */
+
+@Composable
+fun FangCunRoot() {
+    // 每 30 秒刷新一次"现在"（两个板块共用）
+    var now by remember { mutableStateOf(LocalDateTime.now()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = LocalDateTime.now()
+            delay(30_000)
+        }
+    }
+
+    var tab by rememberSaveable { mutableIntStateOf(0) }
+
+    // 通知/小组件唤起的信号 → 自动切到日程板块（由 DayBoard 消费具体动作）
+    val unfSig by MainActivity.openUnfinishedSignal.collectAsState()
+    val edSig by MainActivity.openEditorSignal.collectAsState()
+    LaunchedEffect(unfSig, edSig) { if (unfSig || edSig != null) tab = 0 }
+
+    Box(Modifier.fillMaxSize().background(Brush.linearGradient(FC.BgGradient))) {
+        Column(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                when (tab) {
+                    0 -> DayBoard(now)
+                    else -> CountdownBoard(now)
+                }
+            }
+            BottomTabBar(tab = tab, onSelect = { tab = it })
+        }
+    }
+}
+
+@Composable
+private fun BottomTabBar(tab: Int, onSelect: (Int) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .glass(RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp), 0.7f, 0.5f)
+            .navigationBarsPadding()
+            .padding(vertical = 7.dp),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TabItem("📅", "日程", tab == 0) { onSelect(0) }
+        TabItem("⏳", "倒计时", tab == 1) { onSelect(1) }
+    }
+}
+
+@Composable
+private fun TabItem(icon: String, label: String, selected: Boolean, onClick: () -> Unit) {
+    Column(
+        Modifier
+            .clickable(onClick = onClick)
+            .padding(horizontal = 28.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(icon, fontSize = 19.sp)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            label,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+            color = if (selected) FC.Accent else FC.InkSoft,
         )
     }
 }

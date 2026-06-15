@@ -64,6 +64,8 @@ data class Task(
     val startDate: String? = null,
     /** 每天/每周循环：截止日期（含），null = 永不结束 */
     val endDate: String? = null,
+    /** 加入倒计时清单（仅单次任务有效，以任务当天结束时间为截止） */
+    val inCountdown: Boolean = false,
 ) {
     val hasReminder: Boolean get() = remindAtStart || remindAhead
 
@@ -138,6 +140,7 @@ data class Task(
         put("semStart", semStart ?: JSONObject.NULL)
         put("startDate", startDate ?: JSONObject.NULL)
         put("endDate", endDate ?: JSONObject.NULL)
+        put("inCountdown", inCountdown)
     }
 
     companion object {
@@ -166,6 +169,7 @@ data class Task(
                 semStart = if (o.isNull("semStart")) null else o.optString("semStart"),
                 startDate = if (o.isNull("startDate")) null else o.optString("startDate"),
                 endDate = if (o.isNull("endDate")) null else o.optString("endDate"),
+                inCountdown = o.optBoolean("inCountdown", false),
             )
         }
     }

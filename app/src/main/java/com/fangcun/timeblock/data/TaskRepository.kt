@@ -43,6 +43,10 @@ object TaskRepository {
     private val _semesterLabel = MutableStateFlow("春季")
     val semesterLabel: StateFlow<String> = _semesterLabel
 
+    /** 纯 DDL 倒计时记录 */
+    private val _deadlines = MutableStateFlow<List<Deadline>>(emptyList())
+    val deadlines: StateFlow<List<Deadline>> = _deadlines
+
     @Synchronized
     fun init(context: Context) {
         if (initialized) return
@@ -107,6 +111,57 @@ object TaskRepository {
             ) else it
         }
         persist()
+    }
+
+    /* ---------------- 倒计时 / DDL ---------------- */
+
+    fun upsertDeadline(d: Deadline) {
+        _deadlines.value = _deadlines.value.filter { it.id != d.id } + d
+        persist()
+    }
+
+    fun deleteDeadline(id: Long) {
+        _deadlines.value = _deadlines.value.filter { it.id != id }
+        persist()
+    }
+
+    fun toggleDeadlineDone(id: Long): Boolean {
+        var now = false
+        _deadlines.value = _deadlines.value.map {
+            if (it.id == id) it.copy(done = !it.done).also { c -> now = c.done } else it
+        }
+        persist()
+        return now
+    }
+
+    /**
+     * 合并倒计时项：纯 DDL 记录 + 勾了 inCountdown 的单次任务。
+     * 任务来源项的完成状态读自 done（按任务日期），与日程板块共享、双向同步。
+     */
+    fun countdownItems(): List<CountdownItem> {
+        val out = mutableListOf<CountdownItem>()
+        _deadlines.value.forEach { d ->
+            val date = runCatching { LocalDate.parse(d.date) }.getOrNull() ?: return@forEach
+            out.add(
+                CountdownItem(
+                    key = "ddl:${d.id}", name = d.name, targetDate = date,
+                    targetMin = d.timeMin, colorIndex = d.colorIndex, note = d.note,
+                    done = d.done, fromTaskId = null, deadlineId = d.id,
+                )
+            )
+        }
+        _tasks.value.forEach { t ->
+            if (!t.inCountdown || t.repeat != REPEAT_ONCE || t.date == null) return@forEach
+            val date = runCatching { LocalDate.parse(t.date) }.getOrNull() ?: return@forEach
+            out.add(
+                CountdownItem(
+                    key = "task:${t.id}", name = t.name, targetDate = date,
+                    targetMin = t.endMin, colorIndex = t.quadrant, note = t.note,
+                    done = isDone(t.id, t.date), fromTaskId = t.id, deadlineId = null,
+                )
+            )
+        }
+        return out
     }
 
     /** 设置学期：任选日期自动对齐到该周周一 */
@@ -176,6 +231,11 @@ object TaskRepository {
                 _semesterLabel.value = sem.optString("label", "春季")
             }
 
+            val ddlArr = root.optJSONArray("deadlines") ?: JSONArray()
+            val ddls = mutableListOf<Deadline>()
+            for (i in 0 until ddlArr.length()) ddls.add(Deadline.fromJson(ddlArr.getJSONObject(i)))
+            _deadlines.value = ddls
+
             // 清除 v1 预置课表
             val purged = list.filter { it.id !in SEED_ID_RANGE }
             val purgedDone = map.filterKeys { it !in SEED_ID_RANGE }
@@ -201,6 +261,7 @@ object TaskRepository {
                 put("label", _semesterLabel.value)
             })
         }
+        root.put("deadlines", JSONArray().apply { _deadlines.value.forEach { put(it.toJson()) } })
         file().writeText(root.toString())
     }
 

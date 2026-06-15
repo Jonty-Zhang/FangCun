@@ -22,14 +22,19 @@ object AlarmScheduler {
 
     const val ACTION_REMIND = "com.fangcun.timeblock.action.REMIND"
     const val ACTION_NIGHT_CHECK = "com.fangcun.timeblock.action.NIGHT_CHECK"
+    const val ACTION_DDL_REMIND = "com.fangcun.timeblock.action.DDL_REMIND"
     const val EXTRA_TASK_ID = "task_id"
     const val EXTRA_DATE = "date"
     const val EXTRA_TYPE = "type" // 0=到点提醒 1=提前15分钟
+    const val EXTRA_DDL_ID = "ddl_id"
 
     const val TYPE_AT_START = 0
     const val TYPE_AHEAD = 1
 
     private const val NIGHT_REQUEST_CODE = 900001
+
+    /** DDL 提醒的请求码命名空间，避开任务的请求码 */
+    fun ddlRequestCode(id: Long): Int = 700_000 + (id % 100_000).toInt()
 
     fun refresh(context: Context) {
         val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
@@ -48,6 +53,22 @@ object AlarmScheduler {
                     scheduleOne(am, context, now, zone, t.id, day, t.startMin - 15, TYPE_AHEAD)
                 }
             }
+        }
+
+        // —— DDL 提前 N 天提醒（当天 09:00；靠每晚 22:00 重排进入 26h 窗口）——
+        for (d in TaskRepository.deadlines.value) {
+            if (d.done || d.remindDaysBefore <= 0) continue
+            val target = runCatching { LocalDate.parse(d.date) }.getOrNull() ?: continue
+            val fire = target.minusDays(d.remindDaysBefore.toLong()).atTime(9, 0)
+            if (fire.isBefore(now) || fire.isAfter(now.plusHours(26))) continue
+            val intent = Intent(context, AlarmReceiver::class.java)
+                .setAction(ACTION_DDL_REMIND)
+                .putExtra(EXTRA_DDL_ID, d.id)
+            val pi = PendingIntent.getBroadcast(
+                context, ddlRequestCode(d.id), intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            setExact(am, fire.atZone(zone).toInstant().toEpochMilli(), pi)
         }
 
         // —— 每晚 22:00 未完成检查 ——

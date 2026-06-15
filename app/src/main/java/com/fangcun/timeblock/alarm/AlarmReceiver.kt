@@ -25,6 +25,14 @@ class AlarmReceiver : BroadcastReceiver() {
                 if (TaskRepository.isDone(taskId, dateKey)) return
                 NotificationHelper.notifyReminder(context, task, dateKey, type)
             }
+            AlarmScheduler.ACTION_DDL_REMIND -> {
+                val ddlId = intent.getLongExtra(AlarmScheduler.EXTRA_DDL_ID, -1L)
+                val d = TaskRepository.deadlines.value.find { it.id == ddlId } ?: return
+                if (d.done || d.remindDaysBefore <= 0) return
+                val target = runCatching { LocalDate.parse(d.date) }.getOrNull() ?: return
+                val daysLeft = java.time.temporal.ChronoUnit.DAYS.between(LocalDate.now(), target)
+                NotificationHelper.notifyDeadline(context, d, daysLeft)
+            }
             AlarmScheduler.ACTION_NIGHT_CHECK -> {
                 val items = TaskRepository.unfinished()
                 if (items.isNotEmpty()) NotificationHelper.notifyUnfinished(context, items)

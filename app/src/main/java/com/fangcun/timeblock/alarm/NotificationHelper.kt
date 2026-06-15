@@ -95,6 +95,33 @@ object NotificationHelper {
         notifySafe(context, UNFINISHED_NOTIFICATION_ID, n)
     }
 
+    fun notifyDeadline(context: Context, d: com.fangcun.timeblock.data.Deadline, daysLeft: Long) {
+        val pi = PendingIntent.getActivity(
+            context, 2,
+            Intent(context, MainActivity::class.java)
+                .setFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val title = when {
+            daysLeft <= 0 -> "「${d.name}」就在今天"
+            else -> "距离「${d.name}」还有 $daysLeft 天"
+        }
+        val body = "${d.date}${if (d.note.isNotBlank()) " · ${d.note}" else ""}"
+        val id = AlarmScheduler.ddlRequestCode(d.id)
+        val n = Notification.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_stat_fangcun)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setStyle(Notification.BigTextStyle().bigText(body))
+            .setCategory(Notification.CATEGORY_ALARM)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setContentIntent(pi)
+            .setFullScreenIntent(fullScreenPendingIntent(context, id, title, body), true)
+            .setAutoCancel(true)
+            .build()
+        notifySafe(context, id, n)
+    }
+
     /** 熄屏全屏提醒页的 PendingIntent */
     private fun fullScreenPendingIntent(
         context: Context,
